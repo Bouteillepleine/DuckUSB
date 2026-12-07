@@ -35,3 +35,7 @@ JDK 21; Zygisk needs NDK 29 and CMake 3.31.6. Unsigned without signing material.
 ## Releases
 
 Tags `xposed-vX.Y.Z` and `zygisk-vX.Y.Z` publish each variant independently.
+
+## License
+
+GPL-3.0 © XxxY

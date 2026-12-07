@@ -22,3 +22,7 @@
 | `adb_enabled`、`adb_wifi_enabled`、`development_settings_enabled` | `0` |
 | `persist.sys.usb.config` | 仅在属性区中为 `mtp`；持久化的 `adb` 重启后保留 |
 | USB 调试通知 | 拦截，开机时的那条会被取消 |
+
+## 许可证
+
+GPL-3.0 © XxxY
