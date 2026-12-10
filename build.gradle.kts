@@ -6,8 +6,8 @@ plugins {
 
 val appPackageName by extra("com.strawing.duckusb")
 val moduleId by extra("duckusb_zygisk")
-val moduleVersionName by extra("2.2.0")
-val moduleVersionCode by extra(36)
+val moduleVersionName by extra("2.2.1")
+val moduleVersionCode by extra(37)
 
 tasks.register("clean", Delete::class) {
     delete(rootProject.layout.buildDirectory)
