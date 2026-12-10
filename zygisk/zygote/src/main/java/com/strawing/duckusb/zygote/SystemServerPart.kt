@@ -102,10 +102,11 @@ object SystemServerPart {
         var found = 0
         for (sbn in posted) {
             if (sbn == null) continue
+            val pkg = invoke(sbn, "getPackageName") as? String ?: continue
+            if (pkg !in Config.ADB_POSTERS) continue
             val notification = invoke(sbn, "getNotification") as? Notification ?: continue
             if (!isAdbNotification(notification)) continue
             found++
-            val pkg = invoke(sbn, "getPackageName") as? String ?: continue
             val tag = invoke(sbn, "getTag") as? String
             val id = invoke(sbn, "getId") as? Int ?: continue
             val userId = invoke(sbn, "getUserId") as? Int ?: 0
@@ -243,8 +244,9 @@ object SystemServerPart {
             return
         }
         val swallow = try {
+            val poster = f.args.firstOrNull { it is String } as? String
             val notification = f.args.firstOrNull { it is Notification } as? Notification
-            notification != null && isAdbNotification(notification)
+            poster in Config.ADB_POSTERS && notification != null && isAdbNotification(notification)
         } catch (t: Throwable) {
             Logx.e("notification match failed", t)
             false

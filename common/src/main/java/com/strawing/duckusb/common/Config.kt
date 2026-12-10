@@ -55,6 +55,7 @@ object Config {
     )
 
     val ADB_CHANNELS = setOf("DEVELOPER", "DEVELOPER_IMPORTANT")
+    val ADB_POSTERS = setOf(SYSTEM_SERVER_PACKAGE, SYSTEM_UI_PACKAGE)
 
     const val SETTINGS_AUTHORITY = "settings"
     const val CALL_VALUE = "value"
