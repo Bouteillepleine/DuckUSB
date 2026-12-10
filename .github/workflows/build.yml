@@ -112,6 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/release/app-release.apk
+          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
           LIST=$(unzip -l "$APK")
           mkdir -p _check
 
@@ -164,8 +165,9 @@ jobs:
       - name: Stage artifacts
         run: |
           set -euo pipefail
-          cp app/build/outputs/apk/release/app-release.apk ./DuckUSB-xposed.apk
-          cp zygisk/app/build/outputs/apk/release/app-release.apk ./DuckUSB-zygisk-manager.apk
+          pick() { [ -f "$1/app-release.apk" ] && echo "$1/app-release.apk" || echo "$1/app-release-unsigned.apk"; }
+          cp "$(pick app/build/outputs/apk/release)" ./DuckUSB-xposed.apk
+          cp "$(pick zygisk/app/build/outputs/apk/release)" ./DuckUSB-zygisk-manager.apk
           cp zygisk/zygote/build/outputs/magisk/release/*.zip ./
           ls -l ./*.apk ./*.zip
 
