@@ -103,6 +103,11 @@ object RootTools {
             #!/system/bin/sh
             until [ "${'$'}(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
             sleep 30
+            FOUND=
+            for d in /data/app/*/${Config.PKG}-* /data/app/${Config.PKG}-*; do
+                [ -d "${'$'}d" ] && FOUND=1
+            done
+            [ -n "${'$'}FOUND" ] || { rm -f $BOOT_SCRIPT; exit 0; }
             RP=
             for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
                 [ -x "${'$'}candidate" ] && RP="${'$'}candidate" && break
@@ -164,10 +169,11 @@ object RootTools {
             [ -x "${'$'}candidate" ] && RP="${'$'}candidate" && break
         done
         [ -z "${'$'}RP" ] && exit 1
-        [ "${'$'}(getprop $USB_PROP)" = "$USB_SAFE" ] && "${'$'}RP" -n $USB_PROP adb
-        [ "${'$'}(getprop $ADBD_PROP)" = "$ADBD_SAFE" ] && "${'$'}RP" -n $ADBD_PROP running
-        TRUE_CFG=${'$'}(cat /sys/class/android_usb/android0/functions 2>/dev/null)
-        [ -z "${'$'}TRUE_CFG" ] && TRUE_CFG=mtp,adb
+        TRUE_CFG=${'$'}(getprop sys.usb.config)
+        [ -z "${'$'}TRUE_CFG" ] && TRUE_CFG=$USB_SAFE
+        pidof adbd >/dev/null 2>&1 && ADBD=running || ADBD=$ADBD_SAFE
+        [ "${'$'}(getprop $USB_PROP)" = "$USB_SAFE" ] && "${'$'}RP" -n $USB_PROP "${'$'}TRUE_CFG"
+        [ "${'$'}(getprop $ADBD_PROP)" = "$ADBD_SAFE" ] && "${'$'}RP" -n $ADBD_PROP "${'$'}ADBD"
         [ "${'$'}(getprop sys.usb.state)" = "mtp" ] && "${'$'}RP" -n sys.usb.state "${'$'}TRUE_CFG"
         exit 0
         """.trimIndent()
