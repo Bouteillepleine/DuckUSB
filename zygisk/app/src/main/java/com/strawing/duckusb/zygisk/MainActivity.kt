@@ -25,6 +25,7 @@ class MainActivity : AppCompatActivity() {
 
     private var tab = DuckUi.TAB_STATUS
     private var config = DuckConfig()
+    private var configLoaded = false
     private var rootAvailable = false
     private var moduleInstalled = false
     private var hooksKilled = false
@@ -72,7 +73,10 @@ class MainActivity : AppCompatActivity() {
                 rootAvailable = snapshot.rootAvailable
                 moduleInstalled = snapshot.moduleInstalled
                 hooksKilled = snapshot.hooksKilled
-                snapshot.config?.let { config = it }
+                snapshot.config?.let {
+                    config = it
+                    configLoaded = true
+                }
                 moduleVersion = snapshot.moduleVersion
                 zygiskFlavor = snapshot.zygisk
                 rootSettings = snapshot.settings
@@ -92,19 +96,25 @@ class MainActivity : AppCompatActivity() {
     private fun serviceLive(): Boolean = serviceState != null
 
     private fun save() {
-        val snapshot = config.copy()
-        background {
-            val installed = moduleInstalled || Root.moduleInstalled()
-            if (installed) {
-                moduleInstalled = true
-                val written = Root.writeConfig(snapshot)
-                Root.syncPackages(snapshot)
-                Root.refreshDescription()
-                if (!written) runOnUiThread { toast("Could not write the module config") }
-            } else {
-                runOnUiThread { toast("Module not reachable, settings not saved") }
+        if (!configLoaded) {
+            toast("Module config not read yet, settings not saved")
+            return
+        }
+        val snapshot = config.copy(targets = LinkedHashSet(config.targets))
+        Root.writer.execute {
+            runCatching {
+                val installed = moduleInstalled || Root.moduleInstalled()
+                if (installed) {
+                    moduleInstalled = true
+                    val written = Root.writeConfig(snapshot)
+                    Root.syncPackages(snapshot)
+                    Root.refreshDescription()
+                    if (!written) runOnUiThread { toast("Could not write the module config") }
+                } else {
+                    runOnUiThread { toast("Module not reachable, settings not saved") }
+                }
+                ServiceClient.push(this, snapshot)
             }
-            ServiceClient.push(this, snapshot)
         }
     }
 

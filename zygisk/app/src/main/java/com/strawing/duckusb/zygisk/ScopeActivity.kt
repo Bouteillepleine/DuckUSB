@@ -30,6 +30,8 @@ class ScopeActivity : AppCompatActivity() {
     private data class Entry(val label: String, val pkg: String, val system: Boolean)
 
     private var config = DuckConfig()
+    private var loaded = false
+    private lateinit var note: TextView
     private val selected = LinkedHashSet<String>()
     private var all: List<Entry> = emptyList()
     private var shown: List<Entry> = emptyList()
@@ -38,24 +40,18 @@ class ScopeActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        config = Root.readConfig() ?: DuckConfig()
-        selected.addAll(config.targets)
-
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), 0)
         }
 
-        container.addView(TextView(this).apply {
-            text = if (config.frameworkAllApps) {
-                "\"Cover every app\" is on, so this list is ignored — every app already reads USB debugging as off."
-            } else {
-                "Ticked apps read USB debugging as off. Nothing is injected into them; the lie is told in system_server."
-            }
+        note = TextView(this).apply {
+            text = "Loading…"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(attr(MR.attr.colorOnSurfaceVariant))
             setPadding(dp(4), 0, dp(4), dp(8))
-        })
+        }
+        container.addView(note)
 
         val search = EditText(this).apply {
             hint = "Search apps"
@@ -96,24 +92,47 @@ class ScopeActivity : AppCompatActivity() {
 
     private fun load() {
         val pm = packageManager
-        val entries = ArrayList<Entry>()
-        for (info in pm.getInstalledApplications(0)) {
-            if (info.packageName == packageName) continue
-            if (info.packageName in Config.SPARE_PACKAGES) continue
-            val system = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
-            entries += Entry(
-                label = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(info.packageName),
-                pkg = info.packageName,
-                system = system,
-            )
-        }
-        entries.sortWith(
-            compareByDescending<Entry> { it.pkg in selected }
-                .thenBy { it.label.lowercase() }
-        )
-        all = entries
-        shown = entries
-        adapter.notifyDataSetChanged()
+        val own = packageName
+        Thread {
+            val read = runCatching { Root.readConfig() }.getOrNull()
+            val targets = read?.targets.orEmpty()
+            val entries = ArrayList<Entry>()
+            runCatching {
+                for (info in pm.getInstalledApplications(0)) {
+                    if (info.packageName == own) continue
+                    if (info.packageName in Config.SPARE_PACKAGES) continue
+                    val system = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
+                    entries += Entry(
+                        label = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(info.packageName),
+                        pkg = info.packageName,
+                        system = system,
+                    )
+                }
+                entries.sortWith(
+                    compareByDescending<Entry> { it.pkg in targets }
+                        .thenBy { it.label.lowercase() }
+                )
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (read == null) {
+                    note.text = "Could not read the module configuration, so nothing here will be saved. Check root access and reopen."
+                    return@runOnUiThread
+                }
+                config = read
+                selected.clear()
+                selected.addAll(read.targets)
+                note.text = if (read.frameworkAllApps) {
+                    "\"Cover every app\" is on, so this list is ignored — every app already reads USB debugging as off."
+                } else {
+                    "Ticked apps read USB debugging as off. Nothing is injected into them; the lie is told in system_server."
+                }
+                all = entries
+                shown = entries
+                loaded = true
+                adapter.notifyDataSetChanged()
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun filter(query: String) {
@@ -125,10 +144,20 @@ class ScopeActivity : AppCompatActivity() {
     }
 
     private fun save() {
-        config.targets = LinkedHashSet(selected)
-        val wrote = Root.writeConfig(config) && Root.syncPackages(config)
-        if (!wrote) {
-            Toast.makeText(this, "Could not write the module configuration", Toast.LENGTH_SHORT).show()
+        if (!loaded || selected == config.targets) return
+        val next = config.copy(targets = LinkedHashSet(selected))
+        config = next
+        val app = applicationContext
+        Root.writer.execute {
+            runCatching {
+                if (Root.writeConfig(next) && Root.syncPackages(next)) {
+                    ServiceClient.push(app, next)
+                } else {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        Toast.makeText(app, "Could not write the module configuration", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
     }
 
