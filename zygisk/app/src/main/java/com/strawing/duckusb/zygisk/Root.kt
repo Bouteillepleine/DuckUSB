@@ -6,6 +6,8 @@ import com.topjohnwu.superuser.Shell
 
 object Root {
 
+    val writer: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     init {
         Shell.enableVerboseLogging = false
         Shell.setDefaultBuilder(
