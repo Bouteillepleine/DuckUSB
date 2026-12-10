@@ -394,7 +394,19 @@ class DuckUSBModule : XposedModule() {
     /** Deeper chokepoint inside system_server so we catch it whatever path posts it. */
     private fun installSystemServerSuppressor(cl: ClassLoader) {
         val nms = findClass("com.android.server.notification.NotificationManagerService", cl) ?: return
-        hookAll(nms, "enqueueNotificationInternal", notifHooker)
+        hookAll(nms, "enqueueNotificationInternal", enqueueHooker)
+    }
+
+    private val enqueueHooker = XposedInterface.Hooker { chain ->
+        val poster = chain.args.firstOrNull { it is String } as? String
+        val n = chain.args.firstOrNull { it is Notification } as? Notification
+        if (poster in CommonConfig.ADB_POSTERS && n != null && !pausedOn() && hideNotifOn() &&
+            isAdbNotification(n)
+        ) {
+            null
+        } else {
+            chain.proceed()
+        }
     }
 
     private val notifHooker = XposedInterface.Hooker { chain ->
