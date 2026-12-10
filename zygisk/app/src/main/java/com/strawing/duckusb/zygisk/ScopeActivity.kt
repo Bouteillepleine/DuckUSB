@@ -32,6 +32,7 @@ class ScopeActivity : AppCompatActivity() {
     private var config = DuckConfig()
     private var loaded = false
     private lateinit var note: TextView
+    private lateinit var search: EditText
     private val selected = LinkedHashSet<String>()
     private var all: List<Entry> = emptyList()
     private var shown: List<Entry> = emptyList()
@@ -53,7 +54,7 @@ class ScopeActivity : AppCompatActivity() {
         }
         container.addView(note)
 
-        val search = EditText(this).apply {
+        search = EditText(this).apply {
             hint = "Search apps"
             setSingleLine()
             addTextChangedListener(object : TextWatcher {
@@ -128,9 +129,8 @@ class ScopeActivity : AppCompatActivity() {
                     "Ticked apps read USB debugging as off. Nothing is injected into them; the lie is told in system_server."
                 }
                 all = entries
-                shown = entries
                 loaded = true
-                adapter.notifyDataSetChanged()
+                filter(search.text?.toString().orEmpty())
             }
         }.apply { isDaemon = true }.start()
     }
@@ -146,14 +146,15 @@ class ScopeActivity : AppCompatActivity() {
     private fun save() {
         if (!loaded || selected == config.targets) return
         val next = config.copy(targets = LinkedHashSet(selected))
-        config = next
         val app = applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
         Root.writer.execute {
             runCatching {
                 if (Root.writeConfig(next) && Root.syncPackages(next)) {
+                    main.post { config = next }
                     ServiceClient.push(app, next)
                 } else {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    main.post {
                         Toast.makeText(app, "Could not write the module configuration", Toast.LENGTH_SHORT).show()
                     }
                 }

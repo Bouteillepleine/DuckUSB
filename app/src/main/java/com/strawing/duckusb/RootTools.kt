@@ -139,6 +139,10 @@ object RootTools {
         return written
     }
 
+    fun upgradeBootScript() {
+        if (exec("[ -f $BOOT_SCRIPT ] && ! grep -q 'FOUND=' $BOOT_SCRIPT").isSuccess) setPropMask(true)
+    }
+
     fun applyNow(): Boolean {
         val masked = BASE_MASK
         val script = """
@@ -171,8 +175,10 @@ object RootTools {
         [ -z "${'$'}RP" ] && exit 1
         TRUE_CFG=${'$'}(getprop sys.usb.config)
         [ -z "${'$'}TRUE_CFG" ] && TRUE_CFG=$USB_SAFE
+        TRUE_PERSIST=${'$'}("${'$'}RP" -P $USB_PROP 2>/dev/null)
+        case "${'$'}TRUE_PERSIST" in ''|*[!a-z0-9,_]*) TRUE_PERSIST=${'$'}TRUE_CFG ;; esac
         pidof adbd >/dev/null 2>&1 && ADBD=running || ADBD=$ADBD_SAFE
-        [ "${'$'}(getprop $USB_PROP)" = "$USB_SAFE" ] && "${'$'}RP" -n $USB_PROP "${'$'}TRUE_CFG"
+        [ "${'$'}(getprop $USB_PROP)" = "$USB_SAFE" ] && "${'$'}RP" -n $USB_PROP "${'$'}TRUE_PERSIST"
         [ "${'$'}(getprop $ADBD_PROP)" = "$ADBD_SAFE" ] && "${'$'}RP" -n $ADBD_PROP "${'$'}ADBD"
         [ "${'$'}(getprop sys.usb.state)" = "mtp" ] && "${'$'}RP" -n sys.usb.state "${'$'}TRUE_CFG"
         exit 0
