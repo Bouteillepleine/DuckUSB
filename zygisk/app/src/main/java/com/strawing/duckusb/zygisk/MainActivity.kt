@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity() {
     private fun reload() {
         live = runCatching { System.getProperty(Config.LIVE_PROPERTY) != null }.getOrDefault(false)
         render()
-        background {
+        queued {
             val snapshot = Root.snapshot(Config.SPOOF_KEYS.toList(), PROP_KEYS)
             val state = ServiceClient.state(this)
             val callers = ServiceClient.records(this)
@@ -91,6 +91,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun background(work: () -> Unit) {
         Thread { runCatching(work) }.apply { isDaemon = true }.start()
+    }
+
+    private fun queued(work: () -> Unit) {
+        Root.writer.execute { runCatching(work) }
     }
 
     private fun serviceLive(): Boolean = serviceState != null
