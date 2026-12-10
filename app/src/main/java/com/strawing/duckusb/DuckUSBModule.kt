@@ -40,7 +40,7 @@ class DuckUSBModule : XposedModule() {
         private const val FIRST_APP_UID = 10000
 
         /** SettingsProvider.call methods that fetch a value we may want to spoof. */
-        private val GET_METHODS = setOf("GET_global", "GET_secure")
+        private val GET_METHODS = CommonConfig.GET_METHODS
 
         private val LIST_METHODS = setOf("LIST_global", "LIST_secure", "LIST_system")
 
@@ -358,7 +358,7 @@ class DuckUSBModule : XposedModule() {
             return
         }
         val name = key ?: return
-        if (bundle.containsKey(CALL_VALUE)) {
+        if (bundle.getString(CALL_VALUE) != null) {
             bundle.putString(CALL_VALUE, SPOOF_VALUES[name] ?: "0")
             service?.note(uid, name)
             // Make the client NameValueCache treat this as uncacheable (-1) so our hook runs on
