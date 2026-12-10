@@ -265,7 +265,10 @@ class DuckUSBModule : XposedModule() {
         if (bridged != null) {
             bridged
         } else {
-            val result = chain.proceed()
+            // SettingsProvider returns one shared static NULL_SETTING_BUNDLE for every missing
+            // key, so spoofing must never write into the provider's Bundle: copy it first, or a
+            // single spoofed read poisons every missing setting system-wide until reboot.
+            val result = chain.proceed().let { if (it is Bundle) Bundle(it) else it }
             try {
                 spoofSettingsCall(uid, chain.args, result)
             } catch (_: Throwable) {}
