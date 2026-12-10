@@ -75,8 +75,9 @@ object SpoofRegistry {
         var current = result
         var changed = false
         for ((name, handler) in filters) {
+            val input = if (current is android.os.Bundle) android.os.Bundle(current) else current
             val next = runCatching {
-                handler.invoke(null, null, arrayOf<Any?>(kind, uid, args.toTypedArray(), current))
+                handler.invoke(null, null, arrayOf<Any?>(kind, uid, args.toTypedArray(), input))
             }.onFailure { Log.e(TAG, "settings filter of $name failed", it) }.getOrNull() ?: continue
             current = next
             changed = true

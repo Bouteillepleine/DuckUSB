@@ -250,7 +250,7 @@ object FrameworkPart {
         if (method in Config.LIST_METHODS) return spoofSettingsList(uid, original)
         if (key == null) return null
         val spoofed = Config.SPOOF_VALUES[key] ?: return null
-        if (!original.containsKey(Config.CALL_VALUE)) return null
+        if (original.getString(Config.CALL_VALUE) == null) return null
         // SettingsProvider returns one shared static NULL_SETTING_BUNDLE for every missing
         // key; writing into it poisons every missing setting system-wide until reboot.
         val bundle = Bundle(original)
