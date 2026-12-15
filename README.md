@@ -21,6 +21,7 @@ One hook in `system_server` on the settings provider's `call` and `query`, rewri
 | `persist.sys.usb.config` | `mtp` in the property area only; the persisted `adb` survives reboot |
 | USB debugging notification | swallowed, boot-time one cancelled |
 | `USB_STATE` broadcast | `adb` dropped for covered apps, both the sticky copy and live deliveries |
+| `/dev/socket/adbd`, `@jdwp-control` | Zygisk, opt-in: node removed and name held, so connects fail like a stopped adbd. Debugger attach stops working. |
 
 ## Build
 

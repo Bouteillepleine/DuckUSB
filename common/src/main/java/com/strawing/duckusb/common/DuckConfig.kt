@@ -8,6 +8,7 @@ data class DuckConfig(
     var spoofSettings: Boolean = true,
     var spoofProps: Boolean = true,
     var spoofUsbState: Boolean = false,
+    var hideAdbSockets: Boolean = false,
     var hideNotif: Boolean = true,
     var coverQueryPath: Boolean = true,
     var verboseLog: Boolean = false,
@@ -31,6 +32,7 @@ data class DuckConfig(
         o.put(KEY_SPOOF_SETTINGS, spoofSettings)
         o.put(KEY_SPOOF_PROPS, spoofProps)
         o.put(KEY_SPOOF_USB_STATE, spoofUsbState)
+        o.put(KEY_HIDE_ADB_SOCKETS, hideAdbSockets)
         o.put(KEY_HIDE_NOTIF, hideNotif)
         o.put(KEY_COVER_QUERY, coverQueryPath)
         o.put(KEY_VERBOSE, verboseLog)
@@ -49,6 +51,7 @@ data class DuckConfig(
         private const val KEY_SPOOF_SETTINGS = "spoofSettings"
         private const val KEY_SPOOF_PROPS = "spoofProps"
         private const val KEY_SPOOF_USB_STATE = "spoofUsbState"
+        private const val KEY_HIDE_ADB_SOCKETS = "hideAdbSockets"
         private const val KEY_HIDE_NOTIF = "hideNotif"
         private const val KEY_COVER_QUERY = "coverQueryPath"
         private const val KEY_VERBOSE = "verboseLog"
@@ -72,6 +75,7 @@ data class DuckConfig(
                     spoofSettings = o.optBoolean(KEY_SPOOF_SETTINGS, true),
                     spoofProps = o.optBoolean(KEY_SPOOF_PROPS, true),
                     spoofUsbState = o.optBoolean(KEY_SPOOF_USB_STATE, false),
+                    hideAdbSockets = o.optBoolean(KEY_HIDE_ADB_SOCKETS, false),
                     hideNotif = o.optBoolean(KEY_HIDE_NOTIF, true),
                     coverQueryPath = o.optBoolean(KEY_COVER_QUERY, true),
                     verboseLog = o.optBoolean(KEY_VERBOSE, false),

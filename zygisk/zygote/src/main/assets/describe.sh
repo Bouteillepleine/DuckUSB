@@ -34,6 +34,7 @@ else
     fi
     flag hideNotif && DETAIL="$DETAIL · notification hidden"
     flag spoofProps && DETAIL="$DETAIL · usb prop masked"
+    flag spoofProps && flag hideAdbSockets && DETAIL="$DETAIL · adbd sockets hidden"
 fi
 
 DESC="[$STATUS] $DETAIL. Checked $(date '+%d %b %H:%M')."

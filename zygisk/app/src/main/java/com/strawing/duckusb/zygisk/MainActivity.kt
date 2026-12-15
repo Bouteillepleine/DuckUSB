@@ -363,6 +363,16 @@ class MainActivity : AppCompatActivity() {
         })
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
+            DuckUi.Icons.usb, "Hide the adbd sockets",
+            "Removes the /dev/socket/adbd node once system_server has connected to it, and holds the @jdwp-control name from boot, so connect probes agree with init.svc.adbd reading stopped. Only needed where the kernel does not hide them already. Nothing is injected. COST: debugger attach and adb jdwp stop working until you turn this off and reboot. Needs the USB config property mask and a reboot.",
+            config.hideAdbSockets,
+        ) {
+            config.hideAdbSockets = it
+            save()
+            renderContent()
+        })
+        col.addView(ui.thinDivider())
+        col.addView(ui.toggleRow(
             DuckUi.Icons.log, "Verbose log",
             "One logcat line per spoofed read. Off unless you are investigating.",
             config.verboseLog,

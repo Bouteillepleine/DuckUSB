@@ -60,6 +60,22 @@ masked_list() {
     return 0
 }
 
+# init recreates /dev/socket/adbd whenever adbd starts, and system_server's adb manager connects
+# to it for the "Allow USB debugging?" prompt. The node goes only once that connection shows as
+# established: the connection outlives the node, and adbd keeps the fd init handed it.
+hide_adbd_node() {
+    [ -S /dev/socket/adbd ] || return 0
+    grep -q -E ' 03 [0-9]+ /dev/socket/adbd$' /proc/net/unix || return 0
+    rm -f /dev/socket/adbd
+    log -t DuckUSB "removed /dev/socket/adbd, system_server keeps its connection"
+}
+
+release_jdwp() {
+    pidof duckusb-jdwp >/dev/null 2>&1 || return 0
+    pkill -x duckusb-jdwp 2>/dev/null
+    log -t DuckUSB "released @jdwp-control, the socket switch is off"
+}
+
 RESETPROP=$(find_resetprop) || {
     log -t DuckUSB "no resetprop available, properties left alone"
     exit 0
@@ -79,7 +95,13 @@ WAIT=0
 # "on property:init.svc.adbd=stopped" rule, which clears sys.usb.ffs.ready and takes the USB
 # gadget down entirely.
 while true; do
-    if MASKED=$(masked_list); then
+    MASKED=$(masked_list) || MASKED=
+    if [ -n "$MASKED" ] && flag hideAdbSockets; then
+        hide_adbd_node
+    else
+        release_jdwp
+    fi
+    if [ -n "$MASKED" ]; then
         WAIT_KEY=
         for pair in $MASKED; do
             key=${pair%%=*}

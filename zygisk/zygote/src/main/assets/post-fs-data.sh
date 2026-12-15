@@ -17,3 +17,30 @@ if [ "$COUNT" -ge "$MAX" ]; then
     chmod 0644 "$MODDIR/disable_hooks"
     log -t DuckUSB "boot attempt $COUNT reached the limit, hooks disabled"
 fi
+
+# Hold @jdwp-control before adbd binds it (src/main/native/jdwp_hold.c). adbd starts on `boot`,
+# after this script, so the name is taken first; adbd logs the failed bind and keeps serving.
+sockets_wanted() {
+    CONFIG="$MODDIR/config.json"
+    [ -f "$MODDIR/disable_hooks" ] && return 1
+    [ -f "$CONFIG" ] || return 1
+    grep -q '"paused"[[:space:]]*:[[:space:]]*true' "$CONFIG" && return 1
+    for key in hideAdbSockets spoofProps hookSystemServer frameworkMode spoofSettings; do
+        grep -q "\"$key\"[[:space:]]*:[[:space:]]*true" "$CONFIG" || return 1
+    done
+    return 0
+}
+
+if sockets_wanted; then
+    case "$(getprop ro.product.cpu.abi)" in
+        arm64*) HOLD="$MODDIR/bin/arm64-v8a/duckusb-jdwp" ;;
+        *) HOLD="$MODDIR/bin/armeabi-v7a/duckusb-jdwp" ;;
+    esac
+    if [ -f "$HOLD" ]; then
+        chmod 0755 "$HOLD"
+        setsid "$HOLD" </dev/null >/dev/null 2>&1 &
+        log -t DuckUSB "holding @jdwp-control before adbd starts"
+    else
+        log -t DuckUSB "jdwp holder missing for $(getprop ro.product.cpu.abi)"
+    fi
+fi
