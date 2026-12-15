@@ -20,6 +20,7 @@ One hook in `system_server` on the settings provider's `call` and `query`, rewri
 | `adb_enabled`, `adb_wifi_enabled`, `development_settings_enabled` | `0` |
 | `persist.sys.usb.config` | `mtp` in the property area only; the persisted `adb` survives reboot |
 | USB debugging notification | swallowed, boot-time one cancelled |
+| `USB_STATE` broadcast | `adb` dropped for covered apps, both the sticky copy and live deliveries |
 
 ## Build
 

@@ -5,8 +5,10 @@ import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
@@ -106,10 +108,33 @@ class ProbeReceiver : BroadcastReceiver() {
     }
 }
 
+private fun describe(intent: Intent?): String {
+    val extras = intent?.extras ?: return "null"
+    return extras.keySet().sorted().joinToString(" ") { "$it=${extras.get(it)}" }
+}
+
+// Both USB_STATE read routes: the stored sticky copy, and the initial delivery to a real receiver.
+private fun probeUsbState(context: Context) {
+    val filter = IntentFilter("android.hardware.usb.action.USB_STATE")
+    Log.i(TAG, "usb_state sticky: ${describe(context.registerReceiver(null, filter))}")
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+            Log.i(TAG, "usb_state delivery (initial=$isInitialStickyBroadcast): ${describe(intent)}")
+            c.unregisterReceiver(this)
+        }
+    }
+    if (Build.VERSION.SDK_INT >= 33) {
+        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+    } else {
+        context.registerReceiver(receiver, filter)
+    }
+}
+
 class ProbeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Probe(contentResolver).run()
+        probeUsbState(applicationContext)
         finish()
     }
 }

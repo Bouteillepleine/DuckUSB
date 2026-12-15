@@ -2,6 +2,7 @@ package com.strawing.duckusb
 
 import android.app.Notification
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Resources
 import android.database.Cursor
@@ -13,6 +14,7 @@ import android.util.Log
 import com.strawing.duckusb.common.Config as CommonConfig
 import com.strawing.duckusb.common.CursorSpoof
 import com.strawing.duckusb.common.SpoofRegistry
+import com.strawing.duckusb.common.UsbStateMask
 import com.strawing.duckusb.service.Bridge
 import com.strawing.duckusb.service.DuckService
 import io.github.libxposed.api.XposedInterface
@@ -144,6 +146,7 @@ class DuckUSBModule : XposedModule() {
         //     EVERY app — no per-app scope. Gated per-caller by UID so shell/system still see
         //     the truth.
         installFrameworkSettingsSpoof(cl)
+        if (maskUsbOn()) installUsbStateMask(cl)
     }
 
     /**
@@ -381,6 +384,55 @@ class DuckUSBModule : XposedModule() {
         if (!hit) return
         bundle.putStringArrayList(CALL_SETTINGS_LIST, entries)
         service?.note(uid, "list")
+    }
+
+    // ========================= USB_STATE MASK =========================
+
+    private fun maskUsbOn() = prefs.getBoolean(Config.KEY_MASK_USB_PROP, false)
+
+    private fun installUsbStateMask(cl: ClassLoader) {
+        var sticky = 0
+        for (name in UsbStateMask.OWNERS) {
+            sticky = hookIntentMethods(name, UsbStateMask.METHOD, cl, usbStateHooker)
+            if (sticky > 0) break
+        }
+        val delivery = hookIntentMethods(UsbStateMask.RECORD_CLASS, UsbStateMask.RECEIVER_INTENT, cl, usbDeliveryHooker)
+        if (sticky > 0 || delivery > 0) logI("usb state mask armed: sticky=$sticky delivery=$delivery")
+        else logE("no USB_STATE read route found, usb state mask not armed")
+    }
+
+    private fun hookIntentMethods(owner: String, name: String, cl: ClassLoader, hooker: XposedInterface.Hooker): Int {
+        val cls = findClass(owner, cl) ?: return 0
+        var count = 0
+        for (m in cls.declaredMethods) {
+            if (m.name != name || m.returnType != Intent::class.java) continue
+            try {
+                hook(m).intercept(hooker)
+                count++
+            } catch (t: Throwable) {
+                logE("hook failed $owner.$name", t)
+            }
+        }
+        return count
+    }
+
+    private fun maskedFor(result: Any?, uid: Int?, key: String): Intent? = try {
+        if (uid != null && UsbStateMask.applies(result) && maskUsbOn() && spoofingForCaller(uid)) {
+            service?.note(uid, key)
+            UsbStateMask.masked(result as Intent)
+        } else null
+    } catch (_: Throwable) { null }
+
+    private val usbStateHooker = XposedInterface.Hooker { chain ->
+        val result = chain.proceed()
+        maskedFor(result, Binder.getCallingUid(), "usb_state") ?: result
+    }
+
+    // Runs for every broadcast delivery, so the action check comes before anything else.
+    private val usbDeliveryHooker = XposedInterface.Hooker { chain ->
+        val result = chain.proceed()
+        if (!UsbStateMask.applies(result)) result
+        else maskedFor(result, UsbStateMask.receiverUid(chain.args.getOrNull(0)), "usb_delivery") ?: result
     }
 
     // ========================= NOTIFICATION SUPPRESSOR =========================

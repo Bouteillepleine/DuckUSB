@@ -53,6 +53,10 @@ object SystemServerPart {
             if (ModuleConfig.config.frameworkMode) {
                 runCatching { FrameworkPart.arm() }
                     .onFailure { Logx.e("framework mode failed to arm", it) }
+                if (ModuleConfig.config.spoofProps) {
+                    runCatching { UsbStatePart.arm(systemServerClassLoader()) }
+                        .onFailure { Logx.e("usb state mask failed to arm", it) }
+                }
             }
             if (!ModuleConfig.config.hideNotif) return@serialized -1
             val nms = XHook.findClass(NMS_CLASS, systemServerClassLoader()) ?: run {

@@ -141,7 +141,7 @@ object FrameworkPart {
             config.spoofSettings && config.frameworkMode
     }
 
-    private fun isTarget(uid: Int): Boolean {
+    fun isTarget(uid: Int): Boolean {
         val generation = synchronized(lock) { targetGeneration }
         val config = ModuleConfig.config
         if (config.targets.isEmpty() && !config.frameworkAllApps) return false
