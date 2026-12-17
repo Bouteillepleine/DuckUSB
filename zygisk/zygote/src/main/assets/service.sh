@@ -70,7 +70,12 @@ hide_adbd_node() {
     log -t DuckUSB "removed /dev/socket/adbd, system_server keeps its connection"
 }
 
+# post-fs-data is the only place that starts the holder, so once it is gone there is nothing left
+# to release and the /proc scan behind pidof can stop.
+JDWP_HELD=1
 release_jdwp() {
+    [ "$JDWP_HELD" = 1 ] || return 0
+    JDWP_HELD=0
     pidof duckusb-jdwp >/dev/null 2>&1 || return 0
     pkill -x duckusb-jdwp 2>/dev/null
     log -t DuckUSB "released @jdwp-control, the socket switch is off"
