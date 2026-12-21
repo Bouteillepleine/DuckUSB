@@ -6,6 +6,7 @@ object SettingsGeneration {
 
     private const val TYPE_GLOBAL = 0
     private const val USER_SYSTEM = 0
+    private const val DEVICE_DEFAULT = 0
 
     fun bump(provider: Any?, names: Collection<String> = Config.SPOOF_KEYS): Boolean {
         if (provider == null) return false
@@ -15,13 +16,15 @@ object SettingsGeneration {
             val methods = generations.javaClass.declaredMethods.filter { it.name == "incrementGeneration" }
             val named = methods.firstOrNull {
                 val p = it.parameterTypes
-                p.size == 2 && p[0] == Integer.TYPE && p[1] == String::class.java
+                p.size == 2 && p[0].isKeyType() && p[1] == String::class.java
             }
             val plain = methods.firstOrNull {
                 val p = it.parameterTypes
-                p.size == 1 && p[0] == Integer.TYPE
+                p.size == 1 && p[0].isKeyType()
             }
-            val key = globalKey(provider.javaClass.classLoader)
+            val raw = globalKey(provider.javaClass.classLoader)
+            val keyType = (named ?: plain)?.parameterTypes?.get(0)
+            val key: Any = if (keyType == java.lang.Long.TYPE) raw else raw.toInt()
             val lock = field(provider, "mLock") ?: provider
             synchronized(lock) {
                 when {
@@ -40,12 +43,16 @@ object SettingsGeneration {
         }.getOrDefault(false)
     }
 
-    private fun globalKey(loader: ClassLoader?): Int = runCatching {
-        Class.forName("com.android.providers.settings.SettingsState", false, loader)
-            .getDeclaredMethod("makeKey", Integer.TYPE, Integer.TYPE)
+    private fun Class<*>.isKeyType() = this == Integer.TYPE || this == java.lang.Long.TYPE
+
+    private fun globalKey(loader: ClassLoader?): Long = runCatching {
+        val make = Class.forName("com.android.providers.settings.SettingsState", false, loader)
+            .declaredMethods
+            .first { m -> m.name == "makeKey" && m.parameterTypes.all { it == Integer.TYPE } }
             .apply { isAccessible = true }
-            .invoke(null, TYPE_GLOBAL, USER_SYSTEM) as Int
-    }.getOrDefault(TYPE_GLOBAL)
+        val args = arrayOf<Any>(TYPE_GLOBAL, USER_SYSTEM, DEVICE_DEFAULT).copyOf(make.parameterTypes.size)
+        (make.invoke(null, *args) as Number).toLong()
+    }.getOrDefault(TYPE_GLOBAL.toLong())
 
     private fun field(target: Any, name: String): Any? {
         var cls: Class<*>? = target.javaClass
