@@ -94,17 +94,26 @@ object RootTools {
      * milliseconds instead of up to a minute; the timeout is only a floor, and a resetprop
      * without -w falls back to it.
      */
+    private const val WORKER_REV = "DUCKUSB_WORKER=3"
+    private const val STOP_WORKER = "pkill -9 -f $BOOT_SCRIPT 2>/dev/null; true"
+    private const val SPAWN_WORKER = "setsid sh $BOOT_SCRIPT now </dev/null >/dev/null 2>&1 &"
+    private const val START_WORKER = "$STOP_WORKER; $SPAWN_WORKER"
+    private const val ENSURE_WORKER = "pgrep -f $BOOT_SCRIPT >/dev/null || $SPAWN_WORKER"
+
     fun setPropMask(enabled: Boolean): Boolean {
         if (!enabled) {
-            return exec("rm -f $BOOT_SCRIPT").isSuccess
+            return exec("rm -f $BOOT_SCRIPT; $STOP_WORKER").isSuccess
         }
         val masked = BASE_MASK
         val script = """
             mkdir -p /data/adb/service.d
             cat > $BOOT_SCRIPT <<'DUCKUSB_BOOT'
             #!/system/bin/sh
-            until [ "${'$'}(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
-            sleep 30
+            $WORKER_REV
+            if [ "${'$'}1" != now ]; then
+                until [ "${'$'}(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
+                sleep 30
+            fi
             FOUND=
             for d in /data/app/*/${Config.PKG}-* /data/app/${Config.PKG}-*; do
                 [ -d "${'$'}d" ] && FOUND=1
@@ -121,10 +130,7 @@ object RootTools {
             "${'$'}RP" -h 2>&1 | grep -q -- "--wait" && W=1
             while true; do
                 [ -f $BOOT_SCRIPT ] || exit 0
-                if [ -f $PAUSE_FILE ]; then
-                    sleep ${'$'}MI
-                    continue
-                fi
+                [ -f $PAUSE_FILE ] && exit 0
                 for pair in $masked; do
                     key=${'$'}{pair%%=*}
                     want=${'$'}{pair#*=}
@@ -142,20 +148,23 @@ object RootTools {
             chmod 0755 $BOOT_SCRIPT
         """.trimIndent()
         val written = exec(script).isSuccess
-        if (!exec("[ -f $PAUSE_FILE ]").isSuccess) applyNow()
+        if (written && !exec("[ -f $PAUSE_FILE ]").isSuccess) {
+            applyNow()
+            exec(START_WORKER)
+        }
         return written
     }
 
     fun upgradeBootScript() {
-        if (exec("[ -f $BOOT_SCRIPT ] && ! grep -q '$PAUSE_FILE' $BOOT_SCRIPT").isSuccess) setPropMask(true)
+        if (exec("[ -f $BOOT_SCRIPT ] && ! grep -q '$WORKER_REV' $BOOT_SCRIPT").isSuccess) setPropMask(true)
     }
 
     fun setPropPaused(paused: Boolean): Boolean {
         val installed = exec("[ -f $BOOT_SCRIPT ]").isSuccess
         return if (paused) {
-            exec("touch $PAUSE_FILE").isSuccess && (!installed || restoreProp())
+            exec("touch $PAUSE_FILE; $STOP_WORKER").isSuccess && (!installed || restoreProp())
         } else {
-            exec("rm -f $PAUSE_FILE").isSuccess && (!installed || applyNow())
+            exec("rm -f $PAUSE_FILE").isSuccess && (!installed || (applyNow() && exec(ENSURE_WORKER).isSuccess))
         }
     }
 
