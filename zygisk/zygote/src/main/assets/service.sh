@@ -88,6 +88,18 @@ RESETPROP=$(find_resetprop) || {
 # comes back in milliseconds instead of up to MASK_INTERVAL seconds. Flags have to precede the
 # positionals - "-w KEY VALUE --timeout N" is rejected by the parser - and a build without it
 # falls back to the plain interval.
+restore_props() {
+    TRUE_CFG=$(getprop sys.usb.config)
+    [ -z "$TRUE_CFG" ] && TRUE_CFG=mtp
+    TRUE_PERSIST=$("$RESETPROP" -P persist.sys.usb.config 2>/dev/null)
+    case "$TRUE_PERSIST" in ''|*[!a-z0-9,_]*) TRUE_PERSIST=$TRUE_CFG ;; esac
+    pidof adbd >/dev/null 2>&1 && ADBD=running || ADBD=stopped
+    [ "$(getprop persist.sys.usb.config)" = "mtp" ] && "$RESETPROP" -n persist.sys.usb.config "$TRUE_PERSIST"
+    [ "$(getprop init.svc.adbd)" = "stopped" ] && "$RESETPROP" -n init.svc.adbd "$ADBD"
+    [ "$(getprop sys.usb.state)" = "mtp" ] && "$RESETPROP" -n sys.usb.state "$TRUE_CFG"
+    log -t DuckUSB "masking stopped, real usb props restored"
+}
+
 WAIT=0
 "$RESETPROP" -h 2>&1 | grep -q -- "--wait" && WAIT=1
 
@@ -97,8 +109,11 @@ WAIT=0
 # -n is load-bearing. Going through property_service would fire init's
 # "on property:init.svc.adbd=stopped" rule, which clears sys.usb.ffs.ready and takes the USB
 # gadget down entirely.
+PREV_MASKED=
 while true; do
     MASKED=$(masked_list) || MASKED=
+    [ -n "$PREV_MASKED" ] && [ -z "$MASKED" ] && restore_props
+    PREV_MASKED=$MASKED
     if [ -n "$MASKED" ] && flag hideAdbSockets; then
         hide_adbd_node
     else
