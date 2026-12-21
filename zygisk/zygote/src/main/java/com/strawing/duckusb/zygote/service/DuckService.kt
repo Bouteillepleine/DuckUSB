@@ -109,6 +109,7 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
         bundle.getStringArrayList(Bridge.STATE_TARGETS)?.let { next.targets = LinkedHashSet(it) }
         ModuleConfig.config = next
         FrameworkPart.invalidateTargets()
+        FrameworkPart.refreshClients()
         Logx.verbose = next.verboseLog
         Logx.i("config pushed: paused=${next.paused} settings=${next.spoofSettings} allApps=${next.frameworkAllApps}")
     }
