@@ -15,7 +15,6 @@ import com.strawing.duckusb.ui.DuckUi
 import com.strawing.duckusb.ui.Health
 import com.strawing.duckusb.ui.Theming
 import io.github.libxposed.service.XposedService
-import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
@@ -25,7 +24,6 @@ class MainActivity : AppCompatActivity() {
         val PROP_KEYS =
             listOf("persist.sys.usb.config", "sys.usb.state", "sys.usb.config", "init.svc.adbd")
         val SETTING_KEYS = com.strawing.duckusb.common.Config.SPOOF_KEYS.toList()
-        val rootQueue = Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
     }
 
     private lateinit var prefs: SharedPreferences
@@ -97,7 +95,7 @@ class MainActivity : AppCompatActivity() {
             val truth = DuckServiceClient.get(this)?.let {
                 runCatching { it.getTrueSettings(SETTING_KEYS.toTypedArray()) }.getOrNull()
             }
-            if (usingRemotePrefs) rootQueue.submit { RootTools.setPropPaused(propsPaused()) }.get()
+            if (usingRemotePrefs) RootTools.queue.submit { RootTools.setPropPaused(propsPaused()) }.get()
             val snapshot = RootTools.snapshot(SETTING_KEYS, PROP_KEYS)
             runOnUiThread {
                 serviceSettings = truth?.let { bundle ->
@@ -121,7 +119,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun serialized(work: () -> Unit) {
-        rootQueue.execute { runCatching(work) }
+        RootTools.queue.execute { runCatching(work) }
     }
 
     private fun frameworkLive(): Boolean = svcState != null

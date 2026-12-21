@@ -2,6 +2,7 @@ package com.strawing.duckusb
 
 import com.strawing.duckusb.common.PropMask
 import com.topjohnwu.superuser.Shell
+import java.util.concurrent.Executors
 
 object RootTools {
 
@@ -11,6 +12,8 @@ object RootTools {
     const val USB_SAFE = "mtp"
     const val ADBD_PROP = "init.svc.adbd"
     const val ADBD_SAFE = "stopped"
+
+    val queue = Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
 
     // sys.usb.config stays out of this: init's "on property:sys.usb.config=*" rules act on it
     // and reconfigure the gadget. sys.usb.state has no init consumer, and masking it keeps the
