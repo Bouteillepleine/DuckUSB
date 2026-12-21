@@ -160,6 +160,13 @@ jobs:
           # action.sh is what puts the ACTION button on the root manager's module card.
           unzip -p "$ZIP" module.prop | grep -qE '^id=duckusb_zygisk$' \
             && echo "  ok: module id" || { echo "  bad module id"; exit 1; }
+          CODE=$(unzip -p "$ZIP" module.prop | sed -n 's/^versionCode=//p' | tr -d '\r')
+          NAME=$(unzip -p "$ZIP" module.prop | sed -n 's/^version=//p' | tr -d '\r')
+          [ "$(jq -r .versionCode zygisk/update.json)" = "$CODE" ] \
+            && [ "$(jq -r .version zygisk/update.json)" = "$NAME" ] \
+            && jq -r .zipUrl zygisk/update.json | grep -qF "/zygisk-v$NAME/DuckUSB-Zygisk-$NAME-release.zip" \
+            && echo "  ok: zygisk/update.json matches $NAME ($CODE)" \
+            || { echo "  zygisk/update.json does not match $NAME ($CODE)"; exit 1; }
           echo "Zygisk zip verified: $ZIP"
 
       - name: Stage artifacts

@@ -73,6 +73,7 @@ zygisk {
     author = "XxxY"
     description = "Hides USB debugging, wireless debugging and Developer Options from chosen apps, and suppresses the USB debugging notification."
     entrypoint = "$appPackageName.zygote.ZygoteEntry"
+    updateJson = "https://raw.githubusercontent.com/Bouteillepleine/DuckUSB/master/zygisk/update.json"
     archiveName = "DuckUSB-Zygisk-$moduleVersionName"
     attachNativeLibs = true
     isAddVariantToArchiveName = true
