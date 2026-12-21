@@ -14,6 +14,7 @@ import android.util.SparseBooleanArray
 import com.strawing.duckusb.common.Bridge
 import com.strawing.duckusb.common.Config
 import com.strawing.duckusb.zygote.hook.BridgeRegistry
+import com.strawing.duckusb.common.SettingsGeneration
 import com.strawing.duckusb.common.SpoofRegistry
 import com.strawing.duckusb.zygote.hook.Frame
 import com.strawing.duckusb.zygote.hook.XHook
@@ -39,6 +40,9 @@ object FrameworkPart {
         private set
 
     @Volatile
+    private var provider: Any? = null
+
+    @Volatile
     private var callSeen = false
 
     @Volatile
@@ -58,6 +62,7 @@ object FrameworkPart {
             Logx.e("settings provider has no context, framework mode not armed")
             return
         }
+        this.provider = provider
 
         service = DuckService(context!!)
         watchPackages(context!!)
@@ -78,6 +83,12 @@ object FrameworkPart {
             lent = SpoofRegistry.registerWithOwner(Config.MODULE_ID, ownFilter)
         }
         Logx.i("framework mode armed: $count methods on ${provider.javaClass.name}, lent=$lent")
+        refreshClients()
+    }
+
+    fun refreshClients() {
+        val bumped = SettingsGeneration.bump(provider)
+        Logx.i("settings caches of running apps ${if (bumped) "invalidated" else "could not be invalidated"}")
     }
 
     private fun localProvider(): Any? {

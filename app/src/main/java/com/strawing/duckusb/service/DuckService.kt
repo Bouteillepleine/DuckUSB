@@ -35,6 +35,8 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
     @Volatile var hideNotif = true
 
     // ---- liveness/diagnostics surfaced to the UI ----
+    @Volatile var onConfigChanged: Runnable? = null
+
     @Volatile var hookCount = 0
     @Volatile var installedAtRealtimeMs = 0L
 
@@ -125,6 +127,7 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
         if (config.containsKey("paused")) paused = config.getBoolean("paused")
         if (config.containsKey("spoofSettings")) spoofSettings = config.getBoolean("spoofSettings")
         if (config.containsKey("hideNotif")) hideNotif = config.getBoolean("hideNotif")
+        onConfigChanged?.run()
     }
 
     override fun getRecords(): List<Bundle> {

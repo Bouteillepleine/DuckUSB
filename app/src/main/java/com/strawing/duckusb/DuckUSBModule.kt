@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.strawing.duckusb.common.Config as CommonConfig
 import com.strawing.duckusb.common.CursorSpoof
+import com.strawing.duckusb.common.SettingsGeneration
 import com.strawing.duckusb.common.SpoofRegistry
 import com.strawing.duckusb.common.UsbStateMask
 import com.strawing.duckusb.service.Bridge
@@ -209,6 +210,10 @@ class DuckUSBModule : XposedModule() {
                             if (service == null) service = DuckService(ctx).apply {
                                 spoofSettings = spoofOn()
                                 hideNotif = hideNotifOn()
+                                onConfigChanged = Runnable {
+                                    val bumped = SettingsGeneration.bump(provider)
+                                    logI("settings caches of running apps invalidated: $bumped")
+                                }
                             }
                         }
                         hookSettingsProviderCall(provider.javaClass)
