@@ -1,4 +1,5 @@
 MODDIR=${0%/*}
+[ -f "$MODDIR/disable" ] && exit 0
 COUNT_FILE="$MODDIR/boot_attempts"
 MAX=3
 
