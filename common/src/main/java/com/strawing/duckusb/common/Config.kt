@@ -59,7 +59,6 @@ object Config {
 
     const val SETTINGS_AUTHORITY = "settings"
     const val CALL_VALUE = "value"
-    const val CALL_GENERATION_INDEX = "_generation_index"
     const val CALL_SETTINGS_LIST = "result_settings_list"
 
     val GET_METHODS = setOf("GET_global", "GET_secure", "GET_system")
