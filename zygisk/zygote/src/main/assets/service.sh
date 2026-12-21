@@ -109,8 +109,13 @@ WAIT=0
 # -n is load-bearing. Going through property_service would fire init's
 # "on property:init.svc.adbd=stopped" rule, which clears sys.usb.ffs.ready and takes the USB
 # gadget down entirely.
+OWNER_FILE="$MODDIR/worker.pid"
+echo $$ > "$OWNER_FILE"
+
 PREV_MASKED=
 while true; do
+    read -r OWNER < "$OWNER_FILE" 2>/dev/null
+    [ "$OWNER" = "$$" ] || exit 0
     MASKED=$(masked_list) || MASKED=
     [ -n "$PREV_MASKED" ] && [ -z "$MASKED" ] && restore_props
     PREV_MASKED=$MASKED

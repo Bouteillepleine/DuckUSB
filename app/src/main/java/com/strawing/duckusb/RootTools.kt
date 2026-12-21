@@ -8,6 +8,7 @@ object RootTools {
 
     const val BOOT_SCRIPT = "/data/adb/service.d/duckusb-usbprop.sh"
     const val PAUSE_FILE = "/data/adb/duckusb-usbprop.paused"
+    const val OWNER_FILE = "/data/adb/duckusb-usbprop.pid"
     const val USB_PROP = "persist.sys.usb.config"
     const val USB_SAFE = "mtp"
     const val ADBD_PROP = "init.svc.adbd"
@@ -97,7 +98,7 @@ object RootTools {
      * milliseconds instead of up to a minute; the timeout is only a floor, and a resetprop
      * without -w falls back to it.
      */
-    private const val WORKER_REV = "DUCKUSB_WORKER=3"
+    private const val WORKER_REV = "DUCKUSB_WORKER=4"
     private const val STOP_WORKER = "pkill -9 -f $BOOT_SCRIPT 2>/dev/null; true"
     private const val SPAWN_WORKER = "setsid sh $BOOT_SCRIPT now </dev/null >/dev/null 2>&1 &"
     private const val START_WORKER = "$STOP_WORKER; $SPAWN_WORKER"
@@ -105,7 +106,7 @@ object RootTools {
 
     fun setPropMask(enabled: Boolean): Boolean {
         if (!enabled) {
-            return exec("rm -f $BOOT_SCRIPT; $STOP_WORKER").isSuccess
+            return exec("rm -f $BOOT_SCRIPT $OWNER_FILE; $STOP_WORKER").isSuccess
         }
         val masked = BASE_MASK
         val script = """
@@ -121,7 +122,7 @@ object RootTools {
             for d in /data/app/*/${Config.PKG}-* /data/app/${Config.PKG}-*; do
                 [ -d "${'$'}d" ] && FOUND=1
             done
-            [ -n "${'$'}FOUND" ] || { rm -f $BOOT_SCRIPT; exit 0; }
+            [ -n "${'$'}FOUND" ] || { rm -f $BOOT_SCRIPT $OWNER_FILE $PAUSE_FILE; exit 0; }
             RP=
             for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
                 [ -x "${'$'}candidate" ] && RP="${'$'}candidate" && break
@@ -131,7 +132,10 @@ object RootTools {
             W=0
             MI=10
             "${'$'}RP" -h 2>&1 | grep -q -- "--wait" && W=1
+            echo ${'$'}${'$'} > $OWNER_FILE
             while true; do
+                read -r OWNER < $OWNER_FILE 2>/dev/null
+                [ "${'$'}OWNER" = "${'$'}${'$'}" ] || exit 0
                 [ -f $BOOT_SCRIPT ] || exit 0
                 [ -f $PAUSE_FILE ] && exit 0
                 for pair in $masked; do
