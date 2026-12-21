@@ -26,10 +26,12 @@ using find_fn = const void *(*)(const char *);
 using read_cb_t = void (*)(void *, const char *, const char *, uint32_t);
 using read_callback_fn = void (*)(const void *, read_cb_t, void *);
 using read_fn = int (*)(const void *, char *, char *);
+using serial_fn = uint32_t (*)(const void *);
 
 get_fn orig_get = nullptr;
 read_callback_fn orig_read_callback = nullptr;
 read_fn orig_read = nullptr;
+serial_fn real_serial = nullptr;
 
 const Entry *by_name(const char *name) {
     if (name == nullptr) return nullptr;
@@ -62,7 +64,7 @@ int my_get(const char *name, char *value) {
 void my_read_callback(const void *info, read_cb_t callback, void *cookie) {
     const Entry *e = by_info(info);
     if (e != nullptr && callback != nullptr) {
-        callback(cookie, e->name.c_str(), e->value.c_str(), 1);
+        callback(cookie, e->name.c_str(), e->value.c_str(), real_serial != nullptr ? real_serial(info) : 0);
         return;
     }
     orig_read_callback(info, callback, cookie);
@@ -111,6 +113,7 @@ Java_com_strawing_duckusb_zygote_hook_Native_installPropHooks(
     auto real_read_callback = reinterpret_cast<read_callback_fn>(
             dlsym(RTLD_DEFAULT, "__system_property_read_callback"));
     auto real_read = reinterpret_cast<read_fn>(dlsym(RTLD_DEFAULT, "__system_property_read"));
+    real_serial = reinterpret_cast<serial_fn>(dlsym(RTLD_DEFAULT, "__system_property_serial"));
 
     if (real_get == nullptr) {
         LOGE("__system_property_get not found, property spoof not armed");
