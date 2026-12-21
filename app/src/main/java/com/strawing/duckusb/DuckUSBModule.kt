@@ -146,7 +146,7 @@ class DuckUSBModule : XposedModule() {
         //     EVERY app — no per-app scope. Gated per-caller by UID so shell/system still see
         //     the truth.
         installFrameworkSettingsSpoof(cl)
-        if (maskUsbOn()) installUsbStateMask(cl)
+        installUsbStateMask(cl)
     }
 
     /**
