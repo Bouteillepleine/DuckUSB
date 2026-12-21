@@ -37,6 +37,18 @@ class Probe(private val resolver: ContentResolver) {
         for (prop in props) {
             Log.i(TAG, "$prop native=${property(prop)} exec=${execGetprop(prop)}")
         }
+        Log.i(TAG, "raw GET_system adb_wifi_enabled ${rawCall("GET_system", "adb_wifi_enabled", false)}")
+        for (key in keys) {
+            Log.i(TAG, "raw GET_global $key ${rawCall("GET_global", key, true)}")
+        }
+    }
+
+    private fun rawCall(method: String, key: String, track: Boolean): String = try {
+        val extras = if (track) Bundle().apply { putString("_track_generation", "") } else null
+        val result = resolver.call(Uri.parse("content://settings"), method, key, extras)
+        "value=${result?.getString("value")} index=${result?.getInt("_generation_index", -99)}"
+    } catch (t: Throwable) {
+        "err:${t.javaClass.simpleName}"
     }
 
     private fun getter(key: String): String = try {
