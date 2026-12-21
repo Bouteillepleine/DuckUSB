@@ -15,6 +15,7 @@ import com.strawing.duckusb.ui.DuckUi
 import com.strawing.duckusb.ui.Health
 import com.strawing.duckusb.ui.Theming
 import io.github.libxposed.service.XposedService
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
@@ -24,6 +25,7 @@ class MainActivity : AppCompatActivity() {
         val PROP_KEYS =
             listOf("persist.sys.usb.config", "sys.usb.state", "sys.usb.config", "init.svc.adbd")
         val SETTING_KEYS = com.strawing.duckusb.common.Config.SPOOF_KEYS.toList()
+        val rootQueue = Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
     }
 
     private lateinit var prefs: SharedPreferences
@@ -95,7 +97,7 @@ class MainActivity : AppCompatActivity() {
             val truth = DuckServiceClient.get(this)?.let {
                 runCatching { it.getTrueSettings(SETTING_KEYS.toTypedArray()) }.getOrNull()
             }
-            if (usingRemotePrefs) RootTools.setPropPaused(propsPaused())
+            if (usingRemotePrefs) rootQueue.submit { RootTools.setPropPaused(propsPaused()) }.get()
             val snapshot = RootTools.snapshot(SETTING_KEYS, PROP_KEYS)
             runOnUiThread {
                 serviceSettings = truth?.let { bundle ->
@@ -116,6 +118,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun background(work: () -> Unit) {
         Thread { runCatching(work) }.apply { isDaemon = true }.start()
+    }
+
+    private fun serialized(work: () -> Unit) {
+        rootQueue.execute { runCatching(work) }
     }
 
     private fun frameworkLive(): Boolean = svcState != null
@@ -169,8 +175,7 @@ class MainActivity : AppCompatActivity() {
         flag(Config.KEY_PAUSED, false) || !flag(Config.KEY_SPOOF, true)
 
     private fun syncPropPause() {
-        val paused = propsPaused()
-        background { RootTools.setPropPaused(paused) }
+        serialized { RootTools.setPropPaused(propsPaused()) }
     }
 
     private fun statusCard(): View {
@@ -247,7 +252,7 @@ class MainActivity : AppCompatActivity() {
             propMaskInstalled = wanted
             setFlag(Config.KEY_MASK_USB_PROP, wanted)
             renderContent()
-            background {
+            serialized {
                 val ok = if (wanted) {
                     RootTools.setPropMask(true) && RootTools.setPropPaused(propsPaused())
                 } else {
