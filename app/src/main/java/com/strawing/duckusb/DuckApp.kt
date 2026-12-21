@@ -43,10 +43,10 @@ class DuckApp : Application(), XposedServiceHelper.OnServiceListener {
         super.onCreate()
         Theming.restore(this)
         XposedServiceHelper.registerListener(this)
-        Thread {
+        RootTools.queue.execute {
             runCatching { RootTools.warm() }
             runCatching { RootTools.upgradeBootScript() }
-        }.apply { isDaemon = true }.start()
+        }
     }
 
     override fun onServiceBind(service: XposedService) {
