@@ -265,7 +265,7 @@ class DuckUSBModule : XposedModule() {
             val args = chain.args
             if (svc != null && uid != null && args.size >= 2 &&
                 args[0] == Bridge.METHOD && args[1] == Bridge.ARG &&
-                uid % 100000 == svc.callerAppId
+                svc.isManager(uid)
             ) Bundle().apply { putBinder(Bridge.KEY_BINDER, svc) } else null
         } catch (_: Throwable) { null }
 
@@ -317,7 +317,7 @@ class DuckUSBModule : XposedModule() {
     /** Shared gate for both framework paths: real apps only, never the OS, never our own UI. */
     private fun spoofingForCaller(uid: Int): Boolean {
         if (uid % 100000 < FIRST_APP_UID) return false
-        service?.callerAppId?.let { if (it >= 0 && uid % 100000 == it) return false }
+        if (service?.isManager(uid) == true) return false
         if (service?.isSpared(uid) == true) return false
         if (service?.paused ?: pausedOn()) return false
         return service?.spoofSettings ?: spoofOn()
@@ -333,8 +333,8 @@ class DuckUSBModule : XposedModule() {
         // and the client-side self-guard cannot stop a lie told inside system_server: with
         // framework mode on, DuckUSB read its own adb_enabled as 0 on a device where it is 1.
         // Spoofing ourselves buys nothing — detectors are other apps — and costs the one screen
-        // meant to tell the user the truth. appId -1 means unknown, so spoof.
-        service?.callerAppId?.let { if (it >= 0 && uid % 100000 == it) return }
+        // meant to tell the user the truth.
+        if (service?.isManager(uid) == true) return
 
         // The setting key always immediately follows the GET_* method arg, whatever the
         // SettingsProvider.call signature is on this Android version.

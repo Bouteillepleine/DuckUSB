@@ -55,12 +55,13 @@ object Root {
         val json = config.toJson()
         val result = exec(
             "mkdir -p ${Config.MODULE_DIR}",
-            "cat > ${Config.CONFIG_FILE} <<'DUCKUSB_EOF'\n$json\nDUCKUSB_EOF",
-            "chmod 0644 ${Config.CONFIG_FILE}",
+            "cat > ${Config.CONFIG_FILE}.tmp <<'DUCKUSB_EOF'\n$json\nDUCKUSB_EOF",
+            "chmod 0644 ${Config.CONFIG_FILE}.tmp",
         )
-        relabel(Config.CONFIG_FILE)
+        relabel("${Config.CONFIG_FILE}.tmp")
+        val moved = result.isSuccess && exec("mv -f ${Config.CONFIG_FILE}.tmp ${Config.CONFIG_FILE}").isSuccess
         mirrorToStagedUpdate()
-        return result.isSuccess
+        return moved
     }
 
     fun syncPackages(config: DuckConfig? = null): Boolean {

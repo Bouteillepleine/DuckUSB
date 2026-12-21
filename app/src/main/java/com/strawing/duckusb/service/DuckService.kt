@@ -1,13 +1,20 @@
 package com.strawing.duckusb.service
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.ArrayMap
+import android.util.SparseBooleanArray
 import com.strawing.duckusb.Config
 import com.strawing.duckusb.IDuckService
+import com.strawing.duckusb.common.Config as CommonConfig
 
 /**
  * Lives in system_server. Holds the live config the hooks read, and records which UIDs
@@ -49,44 +56,86 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
     private val lock = Any()
     private val records = ArrayMap<Int, Rec>()
 
-    /**
-     * Only the module's own appId may talk to this binder, in any user. The binder is only
-     * ever handed out through the UID-gated bridge, but a binder that can leave the process
-     * should defend itself rather than trust its distribution path.
-     */
-    val callerAppId: Int = runCatching {
-        context.packageManager.getApplicationInfo(Config.PKG, 0).uid % 100000
-    }.getOrDefault(-1)
+    private val managerCert: ByteArray by lazy {
+        CommonConfig.MANAGER_CERT_SHA256.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+
+    private val managerCache = SparseBooleanArray()
+    private val spareCache = SparseBooleanArray()
+
+    @Volatile
+    private var watching = false
 
     private fun enforceCaller() {
         val uid = Binder.getCallingUid()
-        if (callerAppId < 0 || uid % 100000 != callerAppId) {
-            throw SecurityException("DuckUSB: caller uid $uid is not the module")
-        }
+        if (!isManager(uid)) throw SecurityException("DuckUSB: caller uid $uid is not the module")
     }
 
-    /** uid -> "is OS file-transfer plumbing". Resolved once per uid; the hook path is hot. */
-    private val spareCache = android.util.SparseBooleanArray()
+    fun isManager(uid: Int): Boolean = cached(managerCache, uid) { pm, packages ->
+        Config.PKG in packages && (isDebuggable(pm) ||
+            pm.hasSigningCertificate(Config.PKG, managerCert, PackageManager.CERT_INPUT_SHA256))
+    }
 
-    /**
-     * True for callers that must see the truth even though they sit at an app uid.
-     * Called on the settings hook path, so the PackageManager lookup is cached per uid.
-     */
-    fun isSpared(uid: Int): Boolean {
+    fun isSpared(uid: Int): Boolean = cached(spareCache, uid) { _, packages ->
+        packages.any { it in Config.SPARE_PACKAGES }
+    }
+
+    private fun isDebuggable(pm: PackageManager): Boolean =
+        (pm.getApplicationInfo(Config.PKG, 0).flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    private inline fun cached(
+        cache: SparseBooleanArray,
+        uid: Int,
+        resolve: (PackageManager, Array<String>) -> Boolean,
+    ): Boolean {
+        watchPackages()
         synchronized(lock) {
-            val i = spareCache.indexOfKey(uid)
-            if (i >= 0) return spareCache.valueAt(i)
+            val i = cache.indexOfKey(uid)
+            if (i >= 0) return cache.valueAt(i)
         }
         val token = Binder.clearCallingIdentity()
-        var spared = false
-        try {
-            spared = context.packageManager.getPackagesForUid(uid)?.any { it in Config.SPARE_PACKAGES } == true
+        val value = try {
+            val pm = context.packageManager
+            val packages = pm.getPackagesForUid(uid)
+            packages != null && resolve(pm, packages)
         } catch (_: Throwable) {
+            false
         } finally {
             Binder.restoreCallingIdentity(token)
         }
-        synchronized(lock) { spareCache.put(uid, spared) }
-        return spared
+        synchronized(lock) { cache.put(uid, value) }
+        return value
+    }
+
+    private fun watchPackages() {
+        if (watching) return
+        watching = true
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                synchronized(lock) {
+                    managerCache.clear()
+                    spareCache.clear()
+                }
+            }
+        }
+        val token = Binder.clearCallingIdentity()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(receiver, filter)
+            }
+        } catch (_: Throwable) {
+            watching = false
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
     }
 
     /** Called from the settings hook when a caller is actually spoofed. Keep it O(1). */
