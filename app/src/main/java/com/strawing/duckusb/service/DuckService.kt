@@ -66,13 +66,15 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
     @Volatile
     private var watching = false
 
+    private var epoch = 0
+
     private fun enforceCaller() {
         val uid = Binder.getCallingUid()
         if (!isManager(uid)) throw SecurityException("DuckUSB: caller uid $uid is not the module")
     }
 
     fun isManager(uid: Int): Boolean = cached(managerCache, uid) { pm, packages ->
-        Config.PKG in packages && (isDebuggable(pm) ||
+        Config.PKG in packages && (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || isDebuggable(pm) ||
             pm.hasSigningCertificate(Config.PKG, managerCert, PackageManager.CERT_INPUT_SHA256))
     }
 
@@ -89,9 +91,10 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
         resolve: (PackageManager, Array<String>) -> Boolean,
     ): Boolean {
         watchPackages()
-        synchronized(lock) {
+        val seen = synchronized(lock) {
             val i = cache.indexOfKey(uid)
             if (i >= 0) return cache.valueAt(i)
+            epoch
         }
         val token = Binder.clearCallingIdentity()
         val value = try {
@@ -99,11 +102,11 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
             val packages = pm.getPackagesForUid(uid)
             packages != null && resolve(pm, packages)
         } catch (_: Throwable) {
-            false
+            return false
         } finally {
             Binder.restoreCallingIdentity(token)
         }
-        synchronized(lock) { cache.put(uid, value) }
+        synchronized(lock) { if (epoch == seen) cache.put(uid, value) }
         return value
     }
 
@@ -119,6 +122,7 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
                 synchronized(lock) {
+                    epoch++
                     managerCache.clear()
                     spareCache.clear()
                 }
