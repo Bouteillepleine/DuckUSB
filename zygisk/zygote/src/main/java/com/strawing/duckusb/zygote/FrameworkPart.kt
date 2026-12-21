@@ -210,22 +210,7 @@ object FrameworkPart {
                 return
             }
         }
-        try {
-            f.proceed()
-        } catch (t: Throwable) {
-            val uid = uidNow ?: throw t
-            if (!spoofing() || !isTarget(uid)) throw t
-            val (method, key) = findGetKey(f.args) ?: throw t
-            if (method !in Config.GET_METHODS || key == null) throw t
-            val spoofed = Config.SPOOF_VALUES[key] ?: throw t
-            f.result = Bundle().apply {
-                putString(Config.CALL_VALUE, spoofed)
-                putInt(Config.CALL_GENERATION_INDEX, -1)
-            }
-            service?.note(uid, key)
-            Logx.v { "framework spoofed $key for uid $uid (real read was refused)" }
-            return
-        }
+        f.proceed()
         val uid = callingUid() ?: return
         runCatching { spoofCall(uid, f.args, f.result)?.let { f.result = it } }
             .onFailure { Logx.e("framework call spoof failed", it) }
@@ -251,11 +236,8 @@ object FrameworkPart {
         if (key == null) return null
         val spoofed = Config.SPOOF_VALUES[key] ?: return null
         if (original.getString(Config.CALL_VALUE) == null) return null
-        // SettingsProvider returns one shared static NULL_SETTING_BUNDLE for every missing
-        // key; writing into it poisons every missing setting system-wide until reboot.
         val bundle = Bundle(original)
         bundle.putString(Config.CALL_VALUE, spoofed)
-        bundle.putInt(Config.CALL_GENERATION_INDEX, -1)
         service?.note(uid, key)
         Logx.v { "framework spoofed $key for uid $uid" }
         return bundle

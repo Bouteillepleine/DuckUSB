@@ -54,7 +54,6 @@ class DuckUSBModule : XposedModule() {
 
         /** Bundle keys used by the settings-provider call protocol. */
         private const val CALL_VALUE = "value"                 // Settings.NameValueTable.VALUE
-        private const val CALL_GENERATION_INDEX = "_generation_index" // CALL_METHOD_GENERATION_INDEX_KEY
         private const val CALL_SETTINGS_LIST = "result_settings_list"
 
         /** Notification channels the ADB notifications live on (AOSP). */
@@ -364,9 +363,6 @@ class DuckUSBModule : XposedModule() {
         if (bundle.getString(CALL_VALUE) != null) {
             bundle.putString(CALL_VALUE, SPOOF_VALUES[name] ?: "0")
             service?.note(uid, name)
-            // Make the client NameValueCache treat this as uncacheable (-1) so our hook runs on
-            // every read instead of a stale real value being served from cache.
-            bundle.putInt(CALL_GENERATION_INDEX, -1)
         }
     }
 
