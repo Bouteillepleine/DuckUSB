@@ -2,6 +2,7 @@ package com.strawing.duckusb.zygisk
 
 import com.strawing.duckusb.common.Config
 import com.strawing.duckusb.common.DuckConfig
+import com.strawing.duckusb.common.PropMask
 import com.topjohnwu.superuser.Shell
 
 object Root {
@@ -190,6 +191,8 @@ object Root {
             props = props,
         )
     }
+
+    fun restoreProps(): Boolean = exec(PropMask.RESTORE_SCRIPT).isSuccess
 
     fun refreshDescription() {
         exec("sh ${Config.MODULE_DIR}/describe.sh")

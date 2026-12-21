@@ -49,6 +49,7 @@ object ServiceClient {
             service.pushConfig(Bundle().apply {
                 putBoolean(Bridge.STATE_PAUSED, config.paused)
                 putBoolean(Bridge.STATE_SPOOF_SETTINGS, config.spoofSettings)
+                putBoolean(Bridge.STATE_SPOOF_PROPS, config.spoofProps)
                 putBoolean(Bridge.STATE_HIDE_NOTIF, config.hideNotif)
                 putBoolean(Bridge.STATE_COVER_QUERY, config.coverQueryPath)
                 putBoolean(Bridge.STATE_ALL_APPS, config.frameworkAllApps)

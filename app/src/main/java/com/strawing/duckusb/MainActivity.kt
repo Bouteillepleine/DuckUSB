@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
             val truth = DuckServiceClient.get(this)?.let {
                 runCatching { it.getTrueSettings(SETTING_KEYS.toTypedArray()) }.getOrNull()
             }
+            if (usingRemotePrefs) RootTools.setPropPaused(propsPaused())
             val snapshot = RootTools.snapshot(SETTING_KEYS, PROP_KEYS)
             runOnUiThread {
                 serviceSettings = truth?.let { bundle ->
@@ -164,6 +165,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun propsPaused(): Boolean =
+        flag(Config.KEY_PAUSED, false) || !flag(Config.KEY_SPOOF, true)
+
+    private fun syncPropPause() {
+        val paused = propsPaused()
+        background { RootTools.setPropPaused(paused) }
+    }
+
     private fun statusCard(): View {
         val paused = flag(Config.KEY_PAUSED, false)
         val spoofing = frameworkLive() && !paused && flag(Config.KEY_SPOOF, true)
@@ -186,6 +195,7 @@ class MainActivity : AppCompatActivity() {
         }
         return ui.heroCard(title, detail, health, "Pause", paused, true) { checked ->
             setFlag(Config.KEY_PAUSED, checked)
+            syncPropPause()
             renderContent()
         }
     }
@@ -215,7 +225,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.usb, "Spoof USB debugging",
             "adb_enabled · adb_wifi_enabled · Developer Options → 0",
             flag(Config.KEY_SPOOF, true),
-        ) { setFlag(Config.KEY_SPOOF, it); renderContent() })
+        ) { setFlag(Config.KEY_SPOOF, it); syncPropPause(); renderContent() })
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
             DuckUi.Icons.query, "Cover the query path",
@@ -231,14 +241,16 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
             DuckUi.Icons.tag, "Mask the USB config property",
-            "persist.sys.usb.config and sys.usb.state read mtp and init.svc.adbd reads stopped, in the property area itself so every read route agrees. sys.usb.config is left alone, so adbd keeps running. Reverts on reboot. Needs root.",
+            "persist.sys.usb.config and sys.usb.state read mtp and init.svc.adbd reads stopped, in the property area itself so every read route agrees. sys.usb.config is left alone, so adbd keeps running. Follows Pause and the USB debugging spoof, and turning it off puts the real values back. Needs root.",
             propMaskInstalled,
         ) { wanted ->
             propMaskInstalled = wanted
             setFlag(Config.KEY_MASK_USB_PROP, wanted)
             renderContent()
             background {
-                val ok = if (wanted) RootTools.setPropMask(true) else {
+                val ok = if (wanted) {
+                    RootTools.setPropMask(true) && RootTools.setPropPaused(propsPaused())
+                } else {
                     RootTools.setPropMask(false)
                     RootTools.restoreProp()
                 }

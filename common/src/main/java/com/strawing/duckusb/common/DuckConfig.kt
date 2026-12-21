@@ -19,6 +19,9 @@ data class DuckConfig(
 ) {
     private var raw: String? = null
 
+    fun masksProps(): Boolean =
+        !paused && spoofProps && hookSystemServer && frameworkMode && spoofSettings
+
     fun isTarget(pkg: String?): Boolean {
         if (pkg == null) return false
         if (pkg in Config.SPARE_PACKAGES) return false
