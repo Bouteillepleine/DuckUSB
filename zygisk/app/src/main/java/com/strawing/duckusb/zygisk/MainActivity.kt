@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity() {
                     moduleInstalled = true
                     val written = Root.writeConfig(snapshot)
                     Root.syncPackages(snapshot)
+                    if (written && !snapshot.masksProps()) Root.restoreProps()
                     Root.refreshDescription()
                     if (!written) runOnUiThread { toast("Could not write the module config") }
                 } else {
@@ -344,7 +345,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
             DuckUi.Icons.tag, "Mask the USB config property",
-            "persist.sys.usb.config and sys.usb.state read mtp and init.svc.adbd reads stopped, in the property area itself so every read route agrees. sys.usb.config is left alone, so adbd keeps running. With framework mode on, the USB state broadcast drops adb for covered apps too. Reverts on reboot.",
+            "persist.sys.usb.config and sys.usb.state read mtp and init.svc.adbd reads stopped, in the property area itself so every read route agrees. sys.usb.config is left alone, so adbd keeps running. With framework mode on, the USB state broadcast drops adb for covered apps too. Follows Pause and the USB debugging spoof, and turning it off puts the real values back.",
             config.spoofProps,
         ) {
             config.spoofProps = it
@@ -390,6 +391,7 @@ class MainActivity : AppCompatActivity() {
             renderContent()
             background {
                 Root.setHooksKilled(it)
+                if (it) Root.restoreProps()
                 Root.refreshDescription()
             }
         })

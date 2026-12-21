@@ -1,10 +1,12 @@
 package com.strawing.duckusb
 
+import com.strawing.duckusb.common.PropMask
 import com.topjohnwu.superuser.Shell
 
 object RootTools {
 
     const val BOOT_SCRIPT = "/data/adb/service.d/duckusb-usbprop.sh"
+    const val PAUSE_FILE = "/data/adb/duckusb-usbprop.paused"
     const val USB_PROP = "persist.sys.usb.config"
     const val USB_SAFE = "mtp"
     const val ADBD_PROP = "init.svc.adbd"
@@ -118,6 +120,11 @@ object RootTools {
             MI=10
             "${'$'}RP" -h 2>&1 | grep -q -- "--wait" && W=1
             while true; do
+                [ -f $BOOT_SCRIPT ] || exit 0
+                if [ -f $PAUSE_FILE ]; then
+                    sleep ${'$'}MI
+                    continue
+                fi
                 for pair in $masked; do
                     key=${'$'}{pair%%=*}
                     want=${'$'}{pair#*=}
@@ -135,17 +142,27 @@ object RootTools {
             chmod 0755 $BOOT_SCRIPT
         """.trimIndent()
         val written = exec(script).isSuccess
-        applyNow()
+        if (!exec("[ -f $PAUSE_FILE ]").isSuccess) applyNow()
         return written
     }
 
     fun upgradeBootScript() {
-        if (exec("[ -f $BOOT_SCRIPT ] && ! grep -q 'FOUND=' $BOOT_SCRIPT").isSuccess) setPropMask(true)
+        if (exec("[ -f $BOOT_SCRIPT ] && ! grep -q '$PAUSE_FILE' $BOOT_SCRIPT").isSuccess) setPropMask(true)
+    }
+
+    fun setPropPaused(paused: Boolean): Boolean {
+        val installed = exec("[ -f $BOOT_SCRIPT ]").isSuccess
+        return if (paused) {
+            exec("touch $PAUSE_FILE").isSuccess && (!installed || restoreProp())
+        } else {
+            exec("rm -f $PAUSE_FILE").isSuccess && (!installed || applyNow())
+        }
     }
 
     fun applyNow(): Boolean {
         val masked = BASE_MASK
         val script = """
+            (
             RP=
             for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
                 [ -x "${'$'}candidate" ] && RP="${'$'}candidate" && break
@@ -157,6 +174,7 @@ object RootTools {
                 want=${'$'}{pair#*=}
                 "${'$'}RP" -n "${'$'}key" "${'$'}want"
             done
+            )
         """.trimIndent()
         return exec(script).isSuccess
     }
@@ -166,24 +184,7 @@ object RootTools {
      * still the truth and a reboot would restore it anyway. sys.usb.* is put back from
      * sys.usb.state's real source, the bound gadget's own function list.
      */
-    fun restoreProp(): Boolean = exec(
-        """
-        RP=
-        for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
-            [ -x "${'$'}candidate" ] && RP="${'$'}candidate" && break
-        done
-        [ -z "${'$'}RP" ] && exit 1
-        TRUE_CFG=${'$'}(getprop sys.usb.config)
-        [ -z "${'$'}TRUE_CFG" ] && TRUE_CFG=$USB_SAFE
-        TRUE_PERSIST=${'$'}("${'$'}RP" -P $USB_PROP 2>/dev/null)
-        case "${'$'}TRUE_PERSIST" in ''|*[!a-z0-9,_]*) TRUE_PERSIST=${'$'}TRUE_CFG ;; esac
-        pidof adbd >/dev/null 2>&1 && ADBD=running || ADBD=$ADBD_SAFE
-        [ "${'$'}(getprop $USB_PROP)" = "$USB_SAFE" ] && "${'$'}RP" -n $USB_PROP "${'$'}TRUE_PERSIST"
-        [ "${'$'}(getprop $ADBD_PROP)" = "$ADBD_SAFE" ] && "${'$'}RP" -n $ADBD_PROP "${'$'}ADBD"
-        [ "${'$'}(getprop sys.usb.state)" = "mtp" ] && "${'$'}RP" -n sys.usb.state "${'$'}TRUE_CFG"
-        exit 0
-        """.trimIndent()
-    ).isSuccess
+    fun restoreProp(): Boolean = exec(PropMask.RESTORE_SCRIPT).isSuccess
 
     private fun exec(vararg commands: String): Shell.Result = try {
         Shell.cmd(*commands).exec()

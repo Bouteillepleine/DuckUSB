@@ -49,7 +49,8 @@ object UsbStatePart {
 
     private fun live(): Boolean {
         val config = ModuleConfig.config
-        return !ModuleConfig.disabled && !config.paused && config.spoofProps && config.frameworkMode
+        return !ModuleConfig.disabled && !config.paused && config.spoofProps && config.frameworkMode &&
+            config.spoofSettings
     }
 
     private fun onRegister(f: Frame) {

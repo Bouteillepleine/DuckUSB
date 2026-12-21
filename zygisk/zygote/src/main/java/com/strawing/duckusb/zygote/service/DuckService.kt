@@ -103,6 +103,7 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
         val next = ModuleConfig.config.copy(targets = LinkedHashSet(ModuleConfig.config.targets))
         if (bundle.containsKey(Bridge.STATE_PAUSED)) next.paused = bundle.getBoolean(Bridge.STATE_PAUSED)
         if (bundle.containsKey(Bridge.STATE_SPOOF_SETTINGS)) next.spoofSettings = bundle.getBoolean(Bridge.STATE_SPOOF_SETTINGS)
+        if (bundle.containsKey(Bridge.STATE_SPOOF_PROPS)) next.spoofProps = bundle.getBoolean(Bridge.STATE_SPOOF_PROPS)
         if (bundle.containsKey(Bridge.STATE_HIDE_NOTIF)) next.hideNotif = bundle.getBoolean(Bridge.STATE_HIDE_NOTIF)
         if (bundle.containsKey(Bridge.STATE_COVER_QUERY)) next.coverQueryPath = bundle.getBoolean(Bridge.STATE_COVER_QUERY)
         if (bundle.containsKey(Bridge.STATE_ALL_APPS)) next.frameworkAllApps = bundle.getBoolean(Bridge.STATE_ALL_APPS)
