@@ -1,6 +1,6 @@
 {
-  "version": "2.2.3",
-  "versionCode": 39,
-  "zipUrl": "https://github.com/Bouteillepleine/DuckUSB/releases/download/zygisk-v2.2.3/DuckUSB-Zygisk-2.2.3-release.zip",
+  "version": "2.2.4",
+  "versionCode": 40,
+  "zipUrl": "https://github.com/Bouteillepleine/DuckUSB/releases/download/zygisk-v2.2.4/DuckUSB-Zygisk-2.2.4-release.zip",
   "changelog": "https://raw.githubusercontent.com/Bouteillepleine/DuckUSB/master/zygisk/changelog.md"
 }
