@@ -6,10 +6,16 @@
 
 Apps read USB debugging, wireless debugging and Developer Options as OFF while they stay ON. The "USB debugging enabled" notification is hidden.
 
-| | |
-|---|---|
-| **Xposed** (`:app`) | APK. Enable in LSPosed, tick the `system` scope, reboot. |
-| **Zygisk** (`:zygisk`) | Zip for KernelSU / Magisk plus a manager APK. Flash, reboot. |
+## Which variant?
+
+| | Xposed | Zygisk |
+|---|---|---|
+| Needs | LSPosed or Vector (libxposed API 101+) | KernelSU, APatch or Magisk with a Zygisk implementation |
+| Install | APK. Enable in LSPosed, tick `System Framework` (`system`), reboot. | Flash the zip, install the manager APK, reboot. |
+| Covers | Every app | Apps you choose, or every app |
+| Socket hiding | No | Opt-in |
+
+Install one, never both. Remove the other variant and reboot before switching.
 
 ## How
 
@@ -18,7 +24,7 @@ One hook in `system_server` on the settings provider's `call` and `query`, rewri
 | | |
 |---|---|
 | `adb_enabled`, `adb_wifi_enabled`, `development_settings_enabled` | `0` |
-| `persist.sys.usb.config` | `mtp` in the property area only; the persisted `adb` survives reboot |
+| `persist.sys.usb.config`, `sys.usb.state` | `adb` dropped in the property area only; the persisted value survives reboot |
 | USB debugging notification | swallowed, boot-time one cancelled |
 | `USB_STATE` broadcast | `adb` dropped for covered apps, both the sticky copy and live deliveries |
 | `/dev/socket/adbd`, `@jdwp-control` | Zygisk, opt-in: node removed and name held, so connects fail like a stopped adbd. Debugger attach stops working. |

@@ -65,6 +65,9 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/duckusb-release.jks"
             echo "DUCKUSB_STORE_FILE=$RUNNER_TEMP/duckusb-release.jks" >> "$GITHUB_ENV"
             echo "signing keystore decoded"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::A release tag needs DUCKUSB_KEYSTORE_BASE64; an unsigned release cannot update installed copies."
+            exit 1
           else
             echo "::warning::No DUCKUSB_KEYSTORE_BASE64 secret; release artifacts will be unsigned."
           fi
@@ -167,6 +170,10 @@ jobs:
             && jq -r .zipUrl zygisk/update.json | grep -qF "/zygisk-v$NAME/DuckUSB-Zygisk-$NAME-release.zip" \
             && echo "  ok: zygisk/update.json matches $NAME ($CODE)" \
             || { echo "  zygisk/update.json does not match $NAME ($CODE)"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/zygisk-v* ]]; then
+            [ "v${GITHUB_REF_NAME#zygisk-v}" = "$NAME" ] || [ "${GITHUB_REF_NAME#zygisk-v}" = "$NAME" ] \
+              || { echo "  tag $GITHUB_REF_NAME does not match module version $NAME"; exit 1; }
+          fi
           echo "Zygisk zip verified: $ZIP"
 
       - name: Stage artifacts
@@ -192,6 +199,8 @@ jobs:
           [ -n "$MIN_API" ] || { echo "module.prop declares no minApiVersion"; exit 1; }
           VERSION_CODE=$(grep -oE 'versionCode *= *[0-9]+' app/build.gradle.kts | grep -oE '[0-9]+')
           [ -n "$VERSION_CODE" ] || { echo "cannot read versionCode"; exit 1; }
+          BUILT=$(grep -oE 'versionName *= *"[^"]+"' app/build.gradle.kts | sed 's/.*"\(.*\)"/\1/')
+          [ "$BUILT" = "$VERSION" ] || { echo "tag $TAG does not match versionName $BUILT"; exit 1; }
           cat > update.json <<JSON
           {
             "schemaVersion": 1,
