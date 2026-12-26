@@ -11,6 +11,8 @@
 | **Xposed**（`:app`） | APK。在 LSPosed 中启用，勾选 `system` 作用域，重启。 |
 | **Zygisk**（`:zygisk`） | 适用于 KernelSU / Magisk 的模块 ZIP，附带管理器 APK。刷入后重启。 |
 
+只安装其中一个版本，切勿同时安装。切换前先移除另一个版本并重启。
+
 两个版本分别以 `xposed-vX.Y.Z` 和 `zygisk-vX.Y.Z` 标签发布。
 
 ## 原理
@@ -20,7 +22,7 @@
 | | |
 |---|---|
 | `adb_enabled`、`adb_wifi_enabled`、`development_settings_enabled` | `0` |
-| `persist.sys.usb.config` | 仅在属性区中为 `mtp`；持久化的 `adb` 重启后保留 |
+| `persist.sys.usb.config`、`sys.usb.state` | 仅在属性区中去掉 `adb`；持久化的值重启后保留 |
 | USB 调试通知 | 拦截，开机时的那条会被取消 |
 
 ## 许可证
