@@ -127,13 +127,14 @@ class DuckUi(private val activity: Activity) {
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             contentDescription = "Theme: ${mode.label}"
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(surfaceCard)
                 setStroke(dp(1), outline)
             }
             isClickable = true
+            isFocusable = true
             setOnClickListener {
                 val next = mode.next()
                 Theming.apply(activity, next)
@@ -152,9 +153,16 @@ class DuckUi(private val activity: Activity) {
         switchEnabled: Boolean,
         onSwitch: (Boolean) -> Unit,
     ): View {
-        val good = health == Health.GOOD
-        val bg = if (good) primaryContainer else errorContainer
-        val fg = if (good) onPrimaryContainer else onErrorContainer
+        val bg = when (health) {
+            Health.GOOD -> primaryContainer
+            Health.PAUSED -> attr(MR.attr.colorTertiaryContainer, surfaceCard)
+            Health.BAD -> errorContainer
+        }
+        val fg = when (health) {
+            Health.GOOD -> onPrimaryContainer
+            Health.PAUSED -> attr(MR.attr.colorOnTertiaryContainer, onSurface)
+            Health.BAD -> onErrorContainer
+        }
         val card = filledCard(bg, dp(22))
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -181,6 +189,7 @@ class DuckUi(private val activity: Activity) {
                 setTextColor(fg)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             })
             addView(TextView(activity).apply {
                 text = detail
@@ -204,7 +213,6 @@ class DuckUi(private val activity: Activity) {
                 addView(TextView(activity).apply {
                     text = switchLabel
                     setTextColor(fg)
-                    alpha = 0.75f
                     gravity = Gravity.CENTER
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     setPadding(0, dp(2), 0, 0)
@@ -358,6 +366,9 @@ class DuckUi(private val activity: Activity) {
         setTextColor(onSurface)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setPadding(0, dp(8), 0, dp(4))
+        minHeight = dp(48)
+        gravity = Gravity.CENTER_VERTICAL
+        contentDescription = label + if (open) ", expanded" else ", collapsed"
         isClickable = true
         setOnClickListener { onClick() }
     }
@@ -367,8 +378,11 @@ class DuckUi(private val activity: Activity) {
         setTextColor(primary)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, dp(10), 0, 0)
+        setPadding(0, dp(6), 0, 0)
+        minHeight = dp(48)
+        gravity = Gravity.CENTER_VERTICAL
         isClickable = true
+        isFocusable = true
         setOnClickListener { onClick() }
     }
 
@@ -380,7 +394,7 @@ class DuckUi(private val activity: Activity) {
 
     fun footer(text: String): View = TextView(activity).apply {
         this.text = text
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         setTextColor(onSurfaceVar)
         gravity = Gravity.CENTER
         setPadding(0, dp(16), 0, 0)
@@ -421,13 +435,18 @@ class DuckUi(private val activity: Activity) {
                 setPadding(0, dp(1), 0, 0)
             })
         })
-        row.addView(MaterialSwitch(activity).apply {
+        val switch = MaterialSwitch(activity).apply {
             isChecked = checked
             isEnabled = enabled
-            contentDescription = title
+            contentDescription = "$title. $subtitle"
             setPadding(dp(10), 0, 0, 0)
             setOnCheckedChangeListener { _, value -> onChange(value) }
-        })
+        }
+        row.addView(switch)
+        row.isEnabled = enabled
+        row.alpha = if (enabled) 1f else 0.5f
+        row.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        row.setOnClickListener { if (switch.isEnabled) switch.toggle() }
         return row
     }
 

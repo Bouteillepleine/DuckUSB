@@ -53,6 +53,7 @@ object ServiceClient {
                 putBoolean(Bridge.STATE_HIDE_NOTIF, config.hideNotif)
                 putBoolean(Bridge.STATE_COVER_QUERY, config.coverQueryPath)
                 putBoolean(Bridge.STATE_ALL_APPS, config.frameworkAllApps)
+                putBoolean(Bridge.STATE_VERBOSE, config.verboseLog)
                 putStringArrayList(Bridge.STATE_TARGETS, ArrayList(config.targets))
             })
             true
