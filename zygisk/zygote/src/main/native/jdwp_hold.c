@@ -1,13 +1,15 @@
-// Holds the @jdwp-control name adbd's JDWP listener binds: same abstract namespace, same
-// SOCK_SEQPACKET type, bound but never listening. Started before adbd, it makes adbd's bind fail
-// (adb itself keeps serving), and every connect() to the name reads ECONNREFUSED, which is what
-// a device with adbd stopped answers.
 #include <errno.h>
 #include <stddef.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
+
+static void nap(long ms) {
+    struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
+    nanosleep(&ts, NULL);
+}
 
 int main(void) {
     static const char name[] = "jdwp-control";
@@ -19,6 +21,12 @@ int main(void) {
 
     int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (fd < 0) return 1;
-    if (bind(fd, (struct sockaddr *) &addr, len) < 0) return errno == EADDRINUSE ? 2 : 1;
+    for (long waited = 0;; ) {
+        if (bind(fd, (struct sockaddr *) &addr, len) == 0) break;
+        if (errno != EADDRINUSE) return 1;
+        long step = waited < 30000 ? 10 : 250;
+        nap(step);
+        waited += step;
+    }
     for (;;) pause();
 }

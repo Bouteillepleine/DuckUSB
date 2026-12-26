@@ -18,6 +18,7 @@ object Bridge {
     const val STATE_COVER_QUERY = "coverQueryPath"
     const val STATE_NOTIF_BLOCKED = "notifBlocked"
     const val STATE_TARGETS = "targets"
+    const val STATE_VERBOSE = "verboseLog"
 
     const val REC_UID = "uid"
     const val REC_COUNT = "count"

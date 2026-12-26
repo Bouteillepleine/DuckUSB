@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.Cursor
-import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +18,7 @@ import com.strawing.duckusb.common.SpoofRegistry
 import com.strawing.duckusb.zygote.hook.Frame
 import com.strawing.duckusb.zygote.hook.XHook
 import com.strawing.duckusb.zygote.service.DuckService
+import com.strawing.duckusb.common.CallerCheck
 import com.strawing.duckusb.common.CursorSpoof
 import com.strawing.duckusb.zygote.util.Logx
 import com.strawing.duckusb.zygote.util.ModuleConfig
@@ -223,6 +223,7 @@ object FrameworkPart {
         }
         f.proceed()
         val uid = callingUid() ?: return
+        if (CallerCheck.fromSystem(f.thisObject)) return
         runCatching { spoofCall(uid, f.args, f.result)?.let { f.result = it } }
             .onFailure { Logx.e("framework call spoof failed", it) }
         SpoofRegistry.apply(SpoofRegistry.CALL, uid, f.args, f.result)?.let { f.result = it }
@@ -279,6 +280,7 @@ object FrameworkPart {
         }
         f.proceed()
         val uid = callingUid() ?: return
+        if (CallerCheck.fromSystem(f.thisObject)) return
         runCatching { spoofQuery(uid, f.args, f.result)?.let { f.result = it } }
             .onFailure { Logx.e("framework query spoof failed", it) }
         SpoofRegistry.apply(SpoofRegistry.QUERY, uid, f.args, f.result)?.let { f.result = it }
@@ -288,8 +290,7 @@ object FrameworkPart {
         if (!spoofing() || !ModuleConfig.config.coverQueryPath) return null
         if (!isTarget(uid)) return null
         val cursor = result as? Cursor ?: return null
-        val uri = args.firstOrNull { it is Uri } as? Uri
-        val replaced = CursorSpoof.rewrite(cursor, uri?.lastPathSegment, context?.contentResolver) ?: return null
+        val replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(args), context?.contentResolver) ?: return null
         service?.note(uid, "query")
         Logx.v { "framework spoofed a cursor for uid $uid" }
         return replaced

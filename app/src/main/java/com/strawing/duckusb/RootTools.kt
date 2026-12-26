@@ -1,5 +1,6 @@
 package com.strawing.duckusb
 
+import com.strawing.duckusb.common.Config as CommonConfig
 import com.strawing.duckusb.common.PropMask
 import com.topjohnwu.superuser.Shell
 import java.util.concurrent.Executors
@@ -9,17 +10,8 @@ object RootTools {
     const val BOOT_SCRIPT = "/data/adb/service.d/duckusb-usbprop.sh"
     const val PAUSE_FILE = "/data/adb/duckusb-usbprop.paused"
     const val OWNER_FILE = "/data/adb/duckusb-usbprop.pid"
-    const val USB_PROP = "persist.sys.usb.config"
-    const val USB_SAFE = "mtp"
-    const val ADBD_PROP = "init.svc.adbd"
-    const val ADBD_SAFE = "stopped"
 
     val queue = Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
-
-    // sys.usb.config stays out of this: init's "on property:sys.usb.config=*" rules act on it
-    // and reconfigure the gadget. sys.usb.state has no init consumer, and masking it keeps the
-    // three readable values consistent, because a half-masked set is its own tell.
-    private const val BASE_MASK = "$USB_PROP=$USB_SAFE $ADBD_PROP=$ADBD_SAFE sys.usb.state=mtp"
 
     init {
         Shell.enableVerboseLogging = false
@@ -35,6 +27,8 @@ object RootTools {
         val settings: Map<String, String>,
         val props: Map<String, String>,
         val propMaskInstalled: Boolean,
+        val realProps: Map<String, String> = emptyMap(),
+        val zygiskInstalled: Boolean = false,
     )
 
     fun warm() {
@@ -58,6 +52,14 @@ object RootTools {
             append("settings list global 2>/dev/null | grep -E \"\$PATTERN\"\n")
             append("echo '#props'\n")
             for (key in propKeys) append("echo '$key='\$(getprop $key)\n")
+            append("echo '#real'\n")
+            append(PropMask.FIND_RESETPROP).append("\n")
+            append("[ -n \"\$RP\" ] && echo \"persist.sys.usb.config=\$(\"\$RP\" -P persist.sys.usb.config 2>/dev/null)\"\n")
+            append("echo \"sys.usb.state=\$(getprop sys.usb.config)\"\n")
+            append("echo \"sys.usb.config=\$(getprop sys.usb.config)\"\n")
+            append("pidof adbd >/dev/null 2>&1 && echo init.svc.adbd=running || echo init.svc.adbd=stopped\n")
+            append("echo '#other'\n")
+            append("[ -d /data/adb/modules/duckusb_zygisk ] && [ ! -f /data/adb/modules/duckusb_zygisk/disable ] && echo zygisk=1\n")
         }
         val rooted = try { Shell.getShell().isRoot } catch (_: Throwable) { false }
         val result = exec(script)
@@ -66,7 +68,9 @@ object RootTools {
         }
         val settings = LinkedHashMap<String, String>()
         val props = LinkedHashMap<String, String>()
+        val real = LinkedHashMap<String, String>()
         var masked = false
+        var zygisk = false
         var section = ""
         for (raw in result.out) {
             val line = raw.trim()
@@ -77,10 +81,12 @@ object RootTools {
             when (section) {
                 "#settings" -> line.split("=", limit = 2).let { if (it.size == 2) settings[it[0]] = it[1] }
                 "#props" -> line.split("=", limit = 2).let { if (it.size == 2) props[it[0]] = it[1] }
+                "#real" -> line.split("=", limit = 2).let { if (it.size == 2 && it[1].isNotEmpty()) real[it[0]] = it[1] }
+                "#other" -> if (line == "zygisk=1") zygisk = true
                 else -> if (line == "mask=1") masked = true
             }
         }
-        return Snapshot(rooted, settings, props, masked)
+        return Snapshot(rooted, settings, props, masked, real, zygisk)
     }
 
     /**
@@ -98,62 +104,69 @@ object RootTools {
      * milliseconds instead of up to a minute; the timeout is only a floor, and a resetprop
      * without -w falls back to it.
      */
-    private const val WORKER_REV = "DUCKUSB_WORKER=4"
+    private const val WORKER_REV = "DUCKUSB_WORKER=5"
     private const val STOP_WORKER = "pkill -9 -f $BOOT_SCRIPT 2>/dev/null; true"
     private const val SPAWN_WORKER = "setsid sh $BOOT_SCRIPT now </dev/null >/dev/null 2>&1 &"
     private const val START_WORKER = "$STOP_WORKER; $SPAWN_WORKER"
     private const val ENSURE_WORKER = "pgrep -f $BOOT_SCRIPT >/dev/null || $SPAWN_WORKER"
 
+    private val WORKER: String = """
+        #!/system/bin/sh
+        $WORKER_REV
+        if [ "¤1" != now ]; then
+            until [ "¤(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
+            sleep 5
+        fi
+        pkg_present() {
+            for d in /data/app/*/${Config.PKG}-* /data/app/${Config.PKG}-*; do
+                [ -d "¤d" ] && return 0
+            done
+            return 1
+        }
+        pkg_present || { rm -f $BOOT_SCRIPT $OWNER_FILE $PAUSE_FILE; exit 0; }
+        @@RESETPROP@@
+        [ -z "¤RP" ] && exit 0
+        @@FUNCS@@
+        hook_live() {
+            content call --uri content://settings/global --method GET_global --arg ${CommonConfig.LIVE_KEY} 2>/dev/null | grep -q 'value=1'
+        }
+        if [ "¤1" != now ] && ! hook_live; then
+            sleep 20
+            hook_live || { log -t DuckUSB "xposed hook not live, usb props left real"; exit 0; }
+        fi
+        W=0
+        MI=3
+        N=0
+        "¤RP" -h 2>&1 | grep -q -- "--wait" && W=1
+        echo ¤¤ > $OWNER_FILE
+        while true; do
+            read -r OWNER < $OWNER_FILE 2>/dev/null
+            [ "¤OWNER" = "¤¤" ] || exit 0
+            [ -f $BOOT_SCRIPT ] || exit 0
+            [ -f $PAUSE_FILE ] && exit 0
+            N=¤((N + 1))
+            if [ "¤N" -ge 20 ]; then
+                N=0
+                pkg_present || { restore_mask; rm -f $BOOT_SCRIPT $OWNER_FILE $PAUSE_FILE; exit 0; }
+            fi
+            apply_mask
+            if [ "¤W" = 1 ]; then
+                START=¤(date +%s)
+                "¤RP" -w --timeout ¤MI init.svc.adbd "¤(getprop init.svc.adbd)" >/dev/null 2>&1
+                [ "¤(( ¤(date +%s) - START ))" -le 0 ] && sleep 1
+                continue
+            fi
+            sleep ¤MI
+        done
+    """.trimIndent().replace('¤', '$')
+        .replace("@@RESETPROP@@", PropMask.FIND_RESETPROP)
+        .replace("@@FUNCS@@", PropMask.FUNCS)
+
     fun setPropMask(enabled: Boolean): Boolean {
         if (!enabled) {
             return exec("rm -f $BOOT_SCRIPT $OWNER_FILE; $STOP_WORKER").isSuccess
         }
-        val masked = BASE_MASK
-        val script = """
-            mkdir -p /data/adb/service.d
-            cat > $BOOT_SCRIPT <<'DUCKUSB_BOOT'
-            #!/system/bin/sh
-            $WORKER_REV
-            if [ "${'$'}1" != now ]; then
-                until [ "${'$'}(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
-                sleep 30
-            fi
-            FOUND=
-            for d in /data/app/*/${Config.PKG}-* /data/app/${Config.PKG}-*; do
-                [ -d "${'$'}d" ] && FOUND=1
-            done
-            [ -n "${'$'}FOUND" ] || { rm -f $BOOT_SCRIPT $OWNER_FILE $PAUSE_FILE; exit 0; }
-            RP=
-            for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
-                [ -x "${'$'}candidate" ] && RP="${'$'}candidate" && break
-            done
-            [ -z "${'$'}RP" ] && RP=${'$'}(command -v resetprop 2>/dev/null)
-            [ -z "${'$'}RP" ] && exit 0
-            W=0
-            MI=10
-            "${'$'}RP" -h 2>&1 | grep -q -- "--wait" && W=1
-            echo ${'$'}${'$'} > $OWNER_FILE
-            while true; do
-                read -r OWNER < $OWNER_FILE 2>/dev/null
-                [ "${'$'}OWNER" = "${'$'}${'$'}" ] || exit 0
-                [ -f $BOOT_SCRIPT ] || exit 0
-                [ -f $PAUSE_FILE ] && exit 0
-                for pair in $masked; do
-                    key=${'$'}{pair%%=*}
-                    want=${'$'}{pair#*=}
-                    [ "${'$'}(getprop ${'$'}key)" = "${'$'}want" ] || "${'$'}RP" -n "${'$'}key" "${'$'}want"
-                done
-                if [ "${'$'}W" = 1 ]; then
-                    START=${'$'}(date +%s)
-                    "${'$'}RP" -w --timeout ${'$'}MI $ADBD_PROP "${'$'}(getprop $ADBD_PROP)" >/dev/null 2>&1
-                    [ "${'$'}(( ${'$'}(date +%s) - START ))" -le 0 ] && sleep 1
-                    continue
-                fi
-                sleep ${'$'}MI
-            done
-            DUCKUSB_BOOT
-            chmod 0755 $BOOT_SCRIPT
-        """.trimIndent()
+        val script = "mkdir -p /data/adb/service.d\ncat > $BOOT_SCRIPT <<'DUCKUSB_BOOT'\n$WORKER\nDUCKUSB_BOOT\nchmod 0755 $BOOT_SCRIPT"
         val written = exec(script).isSuccess
         if (written && !exec("[ -f $PAUSE_FILE ]").isSuccess) {
             applyNow()
@@ -175,25 +188,7 @@ object RootTools {
         }
     }
 
-    fun applyNow(): Boolean {
-        val masked = BASE_MASK
-        val script = """
-            (
-            RP=
-            for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
-                [ -x "${'$'}candidate" ] && RP="${'$'}candidate" && break
-            done
-            [ -z "${'$'}RP" ] && RP=${'$'}(command -v resetprop 2>/dev/null)
-            [ -z "${'$'}RP" ] && exit 1
-            for pair in $masked; do
-                key=${'$'}{pair%%=*}
-                want=${'$'}{pair#*=}
-                "${'$'}RP" -n "${'$'}key" "${'$'}want"
-            done
-            )
-        """.trimIndent()
-        return exec(script).isSuccess
-    }
+    fun applyNow(): Boolean = exec(PropMask.APPLY_SCRIPT).isSuccess
 
     /**
      * Only ever undoes our own change: the mask is memory-only, so the persisted value is
@@ -201,6 +196,30 @@ object RootTools {
      * sys.usb.state's real source, the bound gadget's own function list.
      */
     fun restoreProp(): Boolean = exec(PropMask.RESTORE_SCRIPT).isSuccess
+
+    fun reboot(): Boolean = exec("svc power reboot || reboot").isSuccess
+
+    fun report(): String {
+        val script = """
+            echo "## worker"
+            ls -l $BOOT_SCRIPT $PAUSE_FILE $OWNER_FILE 2>&1
+            grep -o 'DUCKUSB_WORKER=[0-9]*' $BOOT_SCRIPT 2>/dev/null
+            echo "workers: ¤(pgrep -f $BOOT_SCRIPT | tr '\n' ' ')"
+            echo "## props"
+            @@RESETPROP@@
+            for k in persist.sys.usb.config sys.usb.config sys.usb.state init.svc.adbd; do echo "¤k=¤(getprop ¤k)"; done
+            [ -n "¤RP" ] && echo "real persist.sys.usb.config=¤("¤RP" -P persist.sys.usb.config 2>/dev/null)"
+            echo "adbd pid: ¤(pidof adbd)"
+            grep jdwp-control /proc/net/unix
+            ls -l /dev/socket/adbd 2>&1
+            echo "## modules"
+            ls /data/adb/modules 2>&1 | tr '\n' ' '
+            echo
+            echo "## log"
+            logcat -d -b main,system -s DuckUSB 2>/dev/null | tail -n 60
+        """.trimIndent().replace('¤', '$').replace("@@RESETPROP@@", PropMask.FIND_RESETPROP)
+        return exec(script).out.joinToString("\n")
+    }
 
     private fun exec(vararg commands: String): Shell.Result = try {
         Shell.cmd(*commands).exec()

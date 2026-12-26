@@ -11,6 +11,7 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import com.strawing.duckusb.common.CallerCheck
 import com.strawing.duckusb.common.Config as CommonConfig
 import com.strawing.duckusb.common.CursorSpoof
 import com.strawing.duckusb.common.SettingsGeneration
@@ -208,6 +209,7 @@ class DuckUSBModule : XposedModule() {
                         // directly — no reflection on a private mContext field needed.
                         (chain.args.getOrNull(0) as? Context)?.let { ctx ->
                             if (service == null) service = DuckService(ctx).apply {
+                                paused = pausedOn()
                                 spoofSettings = spoofOn()
                                 hideNotif = hideNotifOn()
                                 onConfigChanged = Runnable {
@@ -231,16 +233,20 @@ class DuckUSBModule : XposedModule() {
     private fun hookSettingsProviderCall(spClass: Class<*>) {
         if (settingsCallHooked) return
         var count = 0
-        for (m in spClass.declaredMethods) {
-            try {
-                if (m.name == "call" && m.parameterTypes.size >= 3) {
-                    hook(m).intercept(frameworkCallHooker)
-                    count++
-                } else if (m.name == "query" && m.parameterTypes.size >= 3) {
-                    hook(m).intercept(frameworkQueryHooker)
-                    count++
-                }
-            } catch (_: Throwable) {}
+        var cls: Class<*>? = spClass
+        while (cls != null && cls != android.content.ContentProvider::class.java && count == 0) {
+            for (m in cls.declaredMethods) {
+                try {
+                    if (m.name == "call" && m.parameterTypes.size >= 3) {
+                        hook(m).intercept(frameworkCallHooker)
+                        count++
+                    } else if (m.name == "query" && m.parameterTypes.size >= 3) {
+                        hook(m).intercept(frameworkQueryHooker)
+                        count++
+                    }
+                } catch (_: Throwable) {}
+            }
+            cls = cls.superclass
         }
         if (count > 0) {
             settingsCallHooked = true
@@ -271,13 +277,15 @@ class DuckUSBModule : XposedModule() {
 
         if (bridged != null) {
             bridged
+        } else if (uid == 0 && CommonConfig.isLivePing(chain.args)) {
+            Bundle().apply { putString(CALL_VALUE, "1") }
         } else {
             // SettingsProvider returns one shared static NULL_SETTING_BUNDLE for every missing
             // key, so spoofing must never write into the provider's Bundle: copy it first, or a
             // single spoofed read poisons every missing setting system-wide until reboot.
             val result = chain.proceed().let { if (it is Bundle) Bundle(it) else it }
             try {
-                spoofSettingsCall(uid, chain.args, result)
+                if (!CallerCheck.fromSystem(chain.thisObject)) spoofSettingsCall(uid, chain.args, result)
             } catch (_: Throwable) {}
             val filtered =
                 if (uid != null) SpoofRegistry.apply(SpoofRegistry.CALL, uid, chain.args, result)
@@ -295,12 +303,11 @@ class DuckUSBModule : XposedModule() {
         val result = chain.proceed()
         var replaced: Any? = null
         try {
-            if (uid != null && coverQueryOn() && spoofingForCaller(uid)) {
+            if (uid != null && coverQueryOn() && spoofingForCaller(uid) && !CallerCheck.fromSystem(chain.thisObject)) {
                 val cursor = result as? Cursor
                 if (cursor != null) {
-                    val uri = chain.args.firstOrNull { it is Uri } as? Uri
                     val resolver = (chain.thisObject as? android.content.ContentProvider)?.context?.contentResolver
-                    replaced = CursorSpoof.rewrite(cursor, uri?.lastPathSegment, resolver)
+                    replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(chain.args), resolver)
                     if (replaced != null) service?.note(uid, "query")
                 }
             }
@@ -329,13 +336,6 @@ class DuckUSBModule : XposedModule() {
         // Only real apps get lied to; root/system/shell (uid<10000 in any user) see truth.
         if (uid % 100000 < FIRST_APP_UID) return
 
-        // ...and never our own UI. The readings card exists to report the REAL device state,
-        // and the client-side self-guard cannot stop a lie told inside system_server: with
-        // framework mode on, DuckUSB read its own adb_enabled as 0 on a device where it is 1.
-        // Spoofing ourselves buys nothing — detectors are other apps — and costs the one screen
-        // meant to tell the user the truth.
-        if (service?.isManager(uid) == true) return
-
         // The setting key always immediately follows the GET_* method arg, whatever the
         // SettingsProvider.call signature is on this Android version.
         var method: String? = null
@@ -351,6 +351,7 @@ class DuckUSBModule : XposedModule() {
         if (method == null) return
         val listing = method in LIST_METHODS
         if (!listing && (key == null || key !in SPOOF_KEYS)) return
+        if (service?.isManager(uid) == true) return
         // Never lie to the OS's own file-transfer plumbing: com.android.mtp and friends sit at
         // app uids, so the uid<10000 rule above does not cover them, and spoofing them at boot
         // leaves USB stuck on charge-only.
@@ -394,10 +395,11 @@ class DuckUSBModule : XposedModule() {
     private fun installUsbStateMask(cl: ClassLoader) {
         var sticky = 0
         for (name in UsbStateMask.OWNERS) {
-            sticky = hookIntentMethods(name, UsbStateMask.METHOD, cl, usbStateHooker)
+            for (method in UsbStateMask.METHODS) sticky += hookIntentMethods(name, method, cl, usbStateHooker)
             if (sticky > 0) break
         }
-        val delivery = hookIntentMethods(UsbStateMask.RECORD_CLASS, UsbStateMask.RECEIVER_INTENT, cl, usbDeliveryHooker)
+        var delivery = hookIntentMethods(UsbStateMask.RECORD_CLASS, UsbStateMask.RECEIVER_INTENT, cl, usbDeliveryHooker)
+        if (delivery == 0) delivery = hookLegacyDelivery(cl)
         if (sticky > 0 || delivery > 0) logI("usb state mask armed: sticky=$sticky delivery=$delivery")
         else logE("no USB_STATE read route found, usb state mask not armed")
     }
@@ -436,6 +438,34 @@ class DuckUSBModule : XposedModule() {
         else maskedFor(result, UsbStateMask.receiverUid(chain.args.getOrNull(0)), "usb_delivery") ?: result
     }
 
+    private fun hookLegacyDelivery(cl: ClassLoader): Int {
+        val cls = findClass(UsbStateMask.LEGACY_QUEUE_CLASS, cl) ?: return 0
+        var count = 0
+        for (m in cls.declaredMethods) {
+            if (m.name != UsbStateMask.LEGACY_DELIVER) continue
+            val at = UsbStateMask.intentIndex(m.parameterTypes)
+            if (at < 0) continue
+            try {
+                hook(m).intercept { chain -> legacyDeliver(chain, at) }
+                count++
+            } catch (t: Throwable) {
+                logE("hook failed ${cls.name}.${m.name}", t)
+            }
+        }
+        return count
+    }
+
+    private fun legacyDeliver(chain: XposedInterface.Chain, at: Int): Any? {
+        val args = chain.args
+        val intent = args.getOrNull(at)
+        if (!UsbStateMask.applies(intent)) return chain.proceed()
+        val masked = maskedFor(intent, UsbStateMask.processUid(args.getOrNull(0)), "usb_delivery")
+            ?: return chain.proceed()
+        val replaced = args.toTypedArray()
+        replaced[at] = masked
+        return chain.proceed(replaced)
+    }
+
     // ========================= NOTIFICATION SUPPRESSOR =========================
 
     /** Hook the public wrapper UsbDeviceManager uses: NotificationManager.notify* . */
@@ -452,34 +482,26 @@ class DuckUSBModule : XposedModule() {
 
     private val enqueueHooker = XposedInterface.Hooker { chain ->
         val poster = chain.args.firstOrNull { it is String } as? String
-        val n = chain.args.firstOrNull { it is Notification } as? Notification
-        if (poster in CommonConfig.ADB_POSTERS && n != null && !pausedOn() && hideNotifOn() &&
-            isAdbNotification(n)
-        ) {
-            null
-        } else {
-            chain.proceed()
-        }
+        if (poster in CommonConfig.ADB_POSTERS && swallow(chain.args)) skipped(chain) else chain.proceed()
     }
 
     private val notifHooker = XposedInterface.Hooker { chain ->
-        val n = chain.args.firstOrNull { it is Notification } as? Notification
-        if (n != null && !pausedOn() && hideNotifOn() && isAdbNotification(n)) {
-            // Swallow the post: the original never runs, nothing is shown. These are void
-            // methods, so the null we return here is discarded.
-            null
-        } else {
-            chain.proceed()
-        }
+        if (swallow(chain.args)) skipped(chain) else chain.proceed()
     }
 
-    private fun isAdbNotification(n: Notification): Boolean {
-        // 1) By channel (fast path).
+    private fun swallow(args: List<Any?>): Boolean {
+        val at = args.indexOfFirst { it is Notification }
+        if (at < 0 || pausedOn() || !hideNotifOn()) return false
+        return isAdbNotification(args[at] as Notification, args.getOrNull(at - 1) as? Int)
+    }
+
+    private fun skipped(chain: XposedInterface.Chain): Any? =
+        if ((chain.executable as? java.lang.reflect.Method)?.returnType == java.lang.Boolean.TYPE) false else null
+
+    private fun isAdbNotification(n: Notification, id: Int?): Boolean {
         try {
-            if (n.channelId in ADB_CHANNELS) return true
+            if (n.channelId in ADB_CHANNELS && (id == null || id in CommonConfig.ADB_NOTIFICATION_IDS)) return true
         } catch (_: Throwable) {}
-        // 2) By (localized) title — resolved live from framework resources, so it
-        //    matches whatever wording the ROM uses ("Débogage USB activé", etc.).
         try {
             val title = n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             if (title != null && title in adbTitles) return true

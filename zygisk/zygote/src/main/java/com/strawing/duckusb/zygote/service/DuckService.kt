@@ -107,6 +107,7 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
         if (bundle.containsKey(Bridge.STATE_HIDE_NOTIF)) next.hideNotif = bundle.getBoolean(Bridge.STATE_HIDE_NOTIF)
         if (bundle.containsKey(Bridge.STATE_COVER_QUERY)) next.coverQueryPath = bundle.getBoolean(Bridge.STATE_COVER_QUERY)
         if (bundle.containsKey(Bridge.STATE_ALL_APPS)) next.frameworkAllApps = bundle.getBoolean(Bridge.STATE_ALL_APPS)
+        if (bundle.containsKey(Bridge.STATE_VERBOSE)) next.verboseLog = bundle.getBoolean(Bridge.STATE_VERBOSE)
         bundle.getStringArrayList(Bridge.STATE_TARGETS)?.let { next.targets = LinkedHashSet(it) }
         ModuleConfig.config = next
         FrameworkPart.invalidateTargets()

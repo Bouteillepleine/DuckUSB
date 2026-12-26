@@ -23,7 +23,7 @@ object UsbStatePart {
             val cls = XHook.findClass(name, loader) ?: continue
             var count = 0
             for (m in XHook.methodsOf(cls)) {
-                if (m.name != UsbStateMask.METHOD || m.returnType != Intent::class.java) continue
+                if (m.name !in UsbStateMask.METHODS || m.returnType != Intent::class.java) continue
                 if (XHook.hook(m, ::onRegister)) count++
             }
             if (count > 0) {
@@ -43,8 +43,33 @@ object UsbStatePart {
                 if (XHook.hook(m, ::onReceiverIntent)) count++
             }
         }
+        if (count == 0) count = armLegacyDelivery(loader)
         if (count > 0) Logx.i("usb state delivery mask armed: $count methods")
         else Logx.e("no receiver intent method found, deliveries not masked")
+    }
+
+    private fun armLegacyDelivery(loader: ClassLoader?): Int {
+        val cls = XHook.findClass(UsbStateMask.LEGACY_QUEUE_CLASS, loader) ?: return 0
+        var count = 0
+        for (m in XHook.methodsOf(cls)) {
+            if (m.name != UsbStateMask.LEGACY_DELIVER) continue
+            val at = UsbStateMask.intentIndex(m.parameterTypes)
+            if (at < 0) continue
+            if (XHook.hook(m) { f -> onLegacyDeliver(f, at) }) count++
+        }
+        return count
+    }
+
+    private fun onLegacyDeliver(f: Frame, at: Int) {
+        val intent = f.arg(at)
+        if (UsbStateMask.applies(intent) && live()) {
+            val uid = UsbStateMask.processUid(f.arg(0))
+            if (uid != null && FrameworkPart.isTarget(uid)) {
+                f.setArg(at, UsbStateMask.masked(intent as Intent))
+                FrameworkPart.service?.note(uid, "usb_delivery")
+            }
+        }
+        f.proceed()
     }
 
     private fun live(): Boolean {

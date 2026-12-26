@@ -18,8 +18,8 @@ else
   "hideNotif": true,
   "coverQueryPath": true,
   "verboseLog": false,
-  "hookSystemServer": false,
-  "frameworkMode": false,
+  "hookSystemServer": true,
+  "frameworkMode": true,
   "frameworkAllApps": false,
   "targets": []
 }

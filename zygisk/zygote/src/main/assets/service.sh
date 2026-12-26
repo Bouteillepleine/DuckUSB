@@ -1,8 +1,15 @@
 MODDIR=${0%/*}
 LIMIT=300
-MASK_INTERVAL=10
+MASK_INTERVAL=3
+IDLE_INTERVAL=10
 FP_FILE="$MODDIR/last_fingerprint"
 FP=$(getprop ro.build.fingerprint)
+
+trip() {
+    echo "$1" > "$MODDIR/disable_hooks"
+    chmod 0644 "$MODDIR/disable_hooks"
+    log -t DuckUSB "$1, hooks disabled"
+}
 
 if [ -f "$FP_FILE" ] && [ "$(cat "$FP_FILE" 2>/dev/null)" != "$FP" ]; then
     LIMIT=900
@@ -12,10 +19,13 @@ fi
 i=0
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
     i=$((i + 1))
+    STARTS=$(getprop sys.system_server.start_count)
+    case "$STARTS" in ''|*[!0-9]*) STARTS=0 ;; esac
+    if [ "$STARTS" -ge 3 ] && [ ! -f "$MODDIR/disable_hooks" ]; then
+        trip "system_server restarted $STARTS times before boot finished"
+    fi
     if [ "$i" -ge "$LIMIT" ]; then
-        touch "$MODDIR/disable_hooks"
-        chmod 0644 "$MODDIR/disable_hooks"
-        log -t DuckUSB "boot did not complete in ${LIMIT}s, hooks disabled"
+        trip "boot did not complete in ${LIMIT}s"
         setprop sys.powerctl reboot
         exit 0
     fi
@@ -44,21 +54,26 @@ flag() {
     grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG"
 }
 
-masked_list() {
-    [ -f "$MODDIR/disable_hooks" ] && return 1
-    flag paused && return 1
-    flag spoofProps || return 1
-    flag hookSystemServer || return 1
-    flag frameworkMode || return 1
-    flag spoofSettings || return 1
-    # sys.usb.config stays out of this: init's "on property:sys.usb.config=*" rules act on it
-    # and reconfigure the gadget, so masking it drops the adb function. sys.usb.state has no
-    # init consumer - init only ever writes it as an echo of sys.usb.config - and masking it
-    # keeps the three readable values consistent, because a half-masked set is its own tell.
-    LIST="persist.sys.usb.config=mtp init.svc.adbd=stopped sys.usb.state=mtp"
-    echo "$LIST"
-    return 0
+covered() {
+    flag frameworkAllApps && return 0
+    tr -d ' \t\r\n' < "$MODDIR/config.json" 2>/dev/null | grep -q '"targets":\["'
 }
+
+# system_server reads these once when it starts, so a change only lands after a reboot. Reading
+# them live would mask the props while the settings still tell the truth.
+BOOT_HOOKS=0
+flag frameworkMode && flag hookSystemServer && [ ! -f "$MODDIR/disable_hooks" ] && BOOT_HOOKS=1
+
+masking() {
+    [ "$BOOT_HOOKS" = 1 ] || return 1
+    flag paused && return 1
+    flag spoofProps && flag spoofSettings && covered
+}
+
+case "$(getprop ro.product.cpu.abi)" in
+    arm64*) HOLD="$MODDIR/bin/arm64-v8a/duckusb-jdwp" ;;
+    *) HOLD="$MODDIR/bin/armeabi-v7a/duckusb-jdwp" ;;
+esac
 
 # init recreates /dev/socket/adbd whenever adbd starts, and system_server's adb manager connects
 # to it for the "Allow USB debugging?" prompt. The node goes only once that connection shows as
@@ -70,80 +85,120 @@ hide_adbd_node() {
     log -t DuckUSB "removed /dev/socket/adbd, system_server keeps its connection"
 }
 
-JDWP_HELD=1
-release_jdwp() {
-    [ "$JDWP_HELD" = 1 ] || return 0
-    JDWP_HELD=0
-    pidof duckusb-jdwp >/dev/null 2>&1 || return 0
-    pkill -x duckusb-jdwp 2>/dev/null
-    log -t DuckUSB "released @jdwp-control, the socket switch is off"
+holder_running() { pidof duckusb-jdwp >/dev/null 2>&1; }
+
+# adbd binds @jdwp-control once, when it starts, and never retries. The holder keeps trying to
+# bind it, so restarting adbd once hands the name to the holder before the new adbd reaches it.
+ADBD_KICKED=0
+ensure_holder() {
+    if ! holder_running; then
+        [ -f "$HOLD" ] || { log -t DuckUSB "jdwp holder missing for $(getprop ro.product.cpu.abi)"; return 0; }
+        chmod 0755 "$HOLD"
+        setsid "$HOLD" </dev/null >/dev/null 2>&1 &
+        sleep 1
+        log -t DuckUSB "jdwp holder started"
+    fi
+    if jdwp_live && [ "$ADBD_KICKED" = 0 ]; then
+        ADBD_KICKED=1
+        P=$(pidof adbd)
+        [ -n "$P" ] && kill -9 $P && log -t DuckUSB "restarted adbd so the holder takes @jdwp-control"
+    fi
 }
 
-RESETPROP=$(find_resetprop) || {
+release_holder() {
+    ADBD_KICKED=0
+    holder_running || return 0
+    for H in $(pidof duckusb-jdwp); do kill -9 "$H"; done
+    holder_running && { log -t DuckUSB "could not stop the jdwp holder"; return 0; }
+    P=$(pidof adbd)
+    [ -n "$P" ] && kill -9 $P
+    log -t DuckUSB "released @jdwp-control, adbd restarted to take it back"
+}
+
+RP=$(find_resetprop) || {
     log -t DuckUSB "no resetprop available, properties left alone"
     exit 0
 }
 
-# resetprop -w parks on the property's own futex until the key is written again, so the mask
-# comes back in milliseconds instead of up to MASK_INTERVAL seconds. Flags have to precede the
-# positionals - "-w KEY VALUE --timeout N" is rejected by the parser - and a build without it
-# falls back to the plain interval.
-restore_props() {
-    TRUE_CFG=$(getprop sys.usb.config)
-    [ -z "$TRUE_CFG" ] && TRUE_CFG=mtp
-    TRUE_PERSIST=$("$RESETPROP" -P persist.sys.usb.config 2>/dev/null)
-    case "$TRUE_PERSIST" in ''|*[!a-z0-9,_]*) TRUE_PERSIST=$TRUE_CFG ;; esac
-    pidof adbd >/dev/null 2>&1 && ADBD=running || ADBD=stopped
-    [ "$(getprop persist.sys.usb.config)" = "mtp" ] && "$RESETPROP" -n persist.sys.usb.config "$TRUE_PERSIST"
-    [ "$(getprop init.svc.adbd)" = "stopped" ] && "$RESETPROP" -n init.svc.adbd "$ADBD"
-    [ "$(getprop sys.usb.state)" = "mtp" ] && "$RESETPROP" -n sys.usb.state "$TRUE_CFG"
-    log -t DuckUSB "masking stopped, real usb props restored"
+noadb() { echo "$1" | awk -F, '{o="";for(i=1;i<=NF;i++)if($i!="adb"&&$i!="")o=(o==""?$i:o","$i);print(o==""?"mtp":o)}'; }
+jdwp_live() { grep -qE ' 00010000 0005 [0-9A-Fa-f]+ [0-9]+ @jdwp-control$' /proc/net/unix 2>/dev/null; }
+true_persist() {
+    TP=$("$RP" -P persist.sys.usb.config 2>/dev/null)
+    case "$TP" in ''|*[!a-z0-9,_]*) TP=$(getprop sys.usb.config) ;; esac
+    [ -z "$TP" ] && TP=mtp
+    echo "$TP"
+}
+mask_pairs() {
+    CFG=$(getprop sys.usb.config)
+    echo "persist.sys.usb.config=$(noadb "$(true_persist)")"
+    [ "$(getprop sys.usb.state)" = "$CFG" ] && echo "sys.usb.state=$(noadb "$CFG")"
+    if jdwp_live; then
+        [ "$(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && echo "init.svc.adbd=running"
+    else
+        echo "init.svc.adbd=stopped"
+    fi
+}
+apply_mask() {
+    for pair in $(mask_pairs); do
+        key=${pair%%=*}
+        want=${pair#*=}
+        [ "$(getprop $key)" = "$want" ] || "$RP" -n "$key" "$want"
+    done
+}
+restore_mask() {
+    T=$(true_persist)
+    C=$(getprop persist.sys.usb.config)
+    [ "$C" != "$T" ] && case "$C" in *adb*) ;; *) "$RP" -n persist.sys.usb.config "$T" ;; esac
+    T=$(getprop sys.usb.config)
+    [ -z "$T" ] && T=mtp
+    C=$(getprop sys.usb.state)
+    [ "$C" != "$T" ] && case "$C" in *adb*) ;; *) "$RP" -n sys.usb.state "$T" ;; esac
+    [ "$(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && "$RP" -n init.svc.adbd running
+    true
 }
 
-WAIT=0
-"$RESETPROP" -h 2>&1 | grep -q -- "--wait" && WAIT=1
+# A zygote restart reruns this script on KernelSU and gives system_server a fresh adb manager,
+# which can no longer reach adbd once its node is gone. Restarting adbd recreates the node.
+if flag hideAdbSockets && pidof adbd >/dev/null 2>&1 && [ ! -S /dev/socket/adbd ]; then
+    kill -9 $(pidof adbd) && log -t DuckUSB "restarted adbd to recreate /dev/socket/adbd"
+fi
 
-# Runs for the life of the boot, not a fixed number of passes: init rewrites init.svc.* on
-# every service state change, so a USB mode switch or a stop/start of adbd unmasks it again.
-#
+WAIT=0
+"$RP" -h 2>&1 | grep -q -- "--wait" && WAIT=1
+
 # -n is load-bearing. Going through property_service would fire init's
 # "on property:init.svc.adbd=stopped" rule, which clears sys.usb.ffs.ready and takes the USB
 # gadget down entirely.
 OWNER_FILE="$MODDIR/worker.pid"
 echo $$ > "$OWNER_FILE"
 
-PREV_MASKED=
+WAS_MASKING=
 while true; do
     read -r OWNER < "$OWNER_FILE" 2>/dev/null
     [ "$OWNER" = "$$" ] || exit 0
-    MASKED=$(masked_list) || MASKED=
-    [ -n "$PREV_MASKED" ] && [ -z "$MASKED" ] && restore_props
-    PREV_MASKED=$MASKED
-    if [ -n "$MASKED" ] && flag hideAdbSockets; then
+    if ! masking; then
+        release_holder
+        if [ -n "$WAS_MASKING" ]; then
+            restore_mask
+            log -t DuckUSB "masking stopped, real usb props restored"
+        fi
+        WAS_MASKING=
+        sleep "$IDLE_INTERVAL"
+        continue
+    fi
+    WAS_MASKING=1
+    if flag hideAdbSockets; then
+        ensure_holder
         hide_adbd_node
     else
-        release_jdwp
+        release_holder
     fi
-    if [ -n "$MASKED" ]; then
-        WAIT_KEY=
-        for pair in $MASKED; do
-            key=${pair%%=*}
-            want=${pair#*=}
-            if [ "$(getprop $key)" != "$want" ]; then
-                "$RESETPROP" -n "$key" "$want"
-                log -t DuckUSB "$key now reads $(getprop $key) in memory"
-            fi
-            [ "$key" = "init.svc.adbd" ] && WAIT_KEY=$key
-        done
-        if [ "$WAIT" = 1 ] && [ -n "$WAIT_KEY" ]; then
-            # Every adbd restart - USB reconnect, function switch, adb usb/tcpip - rewrites this
-            # key, and that is the same event that makes init rewrite sys.usb.state.
-            START=$(date +%s)
-            "$RESETPROP" -w --timeout "$MASK_INTERVAL" "$WAIT_KEY" "$(getprop $WAIT_KEY)" >/dev/null 2>&1
-            # The wait is woken by our own -n write as well, so bound the loop if the key flaps.
-            [ "$(( $(date +%s) - START ))" -le 0 ] && sleep 1
-            continue
-        fi
+    apply_mask
+    if [ "$WAIT" = 1 ]; then
+        START=$(date +%s)
+        "$RP" -w --timeout "$MASK_INTERVAL" init.svc.adbd "$(getprop init.svc.adbd)" >/dev/null 2>&1
+        [ "$(( $(date +%s) - START ))" -le 0 ] && sleep 1
+        continue
     fi
     sleep "$MASK_INTERVAL"
 done
