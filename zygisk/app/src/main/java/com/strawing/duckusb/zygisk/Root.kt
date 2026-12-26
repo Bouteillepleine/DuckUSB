@@ -114,6 +114,10 @@ object Root {
         val zygisk: String,
         val settings: Map<String, String>,
         val props: Map<String, String>,
+        val realProps: Map<String, String> = emptyMap(),
+        val moduleDisabled: Boolean = false,
+        val disableReason: String? = null,
+        val xposedInstalled: Boolean = false,
     )
 
     fun warm() {
@@ -125,10 +129,13 @@ object Root {
             append("MD=${Config.MODULE_DIR}\n")
             append("[ -d \$MD ] && echo 'installed=1' || echo 'installed=0'\n")
             append("[ -f ${Config.DISABLE_FILE} ] && echo 'killed=1' || echo 'killed=0'\n")
+            append("head -n 1 ${Config.DISABLE_FILE} 2>/dev/null | sed 's/^/reason=/'\n")
+            append("[ -f \$MD/disable ] || [ -f \$MD/remove ] && echo 'off=1'\n")
             append("grep -m1 '^version=' \$MD/module.prop 2>/dev/null | sed 's/^/module/'\n")
             for (dir in ZYGISK_MODULES) {
                 append("grep -m1 '^name=' $dir/module.prop 2>/dev/null | sed 's/^name=/zygisk=/'\n")
             }
+            append("[ -f /data/adb/magisk/magisk64 ] || [ -f /data/adb/magisk/magisk32 ] && echo 'zygisk=Magisk built-in'\n")
             append("echo '#settings'\n")
             append("PATTERN='^(")
             append(settingKeys.joinToString("|"))
@@ -137,6 +144,12 @@ object Root {
             append("settings list global 2>/dev/null | grep -E \"\$PATTERN\"\n")
             append("echo '#props'\n")
             for (key in propKeys) append("echo '$key='\$(getprop $key)\n")
+            append("echo '#real'\n")
+            append(PropMask.FIND_RESETPROP).append("\n")
+            append("[ -n \"\$RP\" ] && echo \"persist.sys.usb.config=\$(\"\$RP\" -P persist.sys.usb.config 2>/dev/null)\"\n")
+            append("echo \"sys.usb.state=\$(getprop sys.usb.config)\"\n")
+            append("echo \"sys.usb.config=\$(getprop sys.usb.config)\"\n")
+            append("pidof adbd >/dev/null 2>&1 && echo init.svc.adbd=running || echo init.svc.adbd=stopped\n")
             append("echo '#config'\n")
             append("cat ${Config.CONFIG_FILE} 2>/dev/null\n")
         }
@@ -152,6 +165,9 @@ object Root {
         var zygisk: String? = null
         val settings = LinkedHashMap<String, String>()
         val props = LinkedHashMap<String, String>()
+        val real = LinkedHashMap<String, String>()
+        var off = false
+        var reason: String? = null
         val configText = StringBuilder()
         var section = ""
 
@@ -168,10 +184,15 @@ object Root {
                 "#props" -> line.split("=", limit = 2).let {
                     if (it.size == 2) props[it[0]] = it[1]
                 }
+                "#real" -> line.split("=", limit = 2).let {
+                    if (it.size == 2 && it[1].isNotEmpty()) real[it[0]] = it[1]
+                }
                 "#config" -> configText.append(raw).append('\n')
                 else -> when {
                     line == "installed=1" -> installed = true
                     line == "killed=1" -> killed = true
+                    line == "off=1" -> off = true
+                    line.startsWith("reason=") -> reason = line.removePrefix("reason=").takeIf { it.isNotEmpty() }
                     line.startsWith("moduleversion=") ->
                         moduleVersion = line.removePrefix("moduleversion=").takeIf { it.isNotEmpty() }
                     line.startsWith("zygisk=") ->
@@ -190,7 +211,39 @@ object Root {
             zygisk = zygisk ?: "unknown",
             settings = settings,
             props = props,
+            realProps = real,
+            moduleDisabled = installed && off,
+            disableReason = reason,
         )
+    }
+
+    fun reboot(): Boolean = exec("svc power reboot || reboot").isSuccess
+
+    fun report(): String {
+        val script = """
+            MD=${Config.MODULE_DIR}
+            echo "## module"
+            cat ¤MD/module.prop 2>&1
+            ls -l ¤MD 2>&1
+            echo "disable_hooks: ¤(cat ¤MD/disable_hooks 2>/dev/null)"
+            cat ¤MD/config.json 2>&1
+            echo
+            echo "packages: ¤(ls ¤MD/packages 2>/dev/null | tr '\n' ' ')"
+            echo "worker: ¤(cat ¤MD/worker.pid 2>/dev/null) holder: ¤(pidof duckusb-jdwp)"
+            echo "## props"
+            @@RESETPROP@@
+            for k in persist.sys.usb.config sys.usb.config sys.usb.state init.svc.adbd sys.system_server.start_count; do echo "¤k=¤(getprop ¤k)"; done
+            [ -n "¤RP" ] && echo "real persist.sys.usb.config=¤("¤RP" -P persist.sys.usb.config 2>/dev/null)"
+            echo "adbd pid: ¤(pidof adbd)"
+            grep jdwp-control /proc/net/unix
+            ls -l /dev/socket/adbd 2>&1
+            echo "## modules"
+            ls /data/adb/modules 2>&1 | tr '\n' ' '
+            echo
+            echo "## log"
+            logcat -d -b main,system -s DuckUSB 2>/dev/null | tail -n 80
+        """.trimIndent().replace('¤', '$').replace("@@RESETPROP@@", PropMask.FIND_RESETPROP)
+        return exec(script).out.joinToString("\n")
     }
 
     fun restoreProps(): Boolean = exec(PropMask.RESTORE_SCRIPT).isSuccess

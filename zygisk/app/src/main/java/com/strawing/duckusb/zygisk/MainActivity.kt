@@ -17,6 +17,7 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val STATE_TAB = "tab"
+        const val XPOSED_PKG = "com.strawing.duckusb"
         val PROP_KEYS =
             listOf("persist.sys.usb.config", "sys.usb.state", "sys.usb.config", "init.svc.adbd")
     }
@@ -38,6 +39,10 @@ class MainActivity : AppCompatActivity() {
     private var rootSettings: Map<String, String> = emptyMap()
     private var serviceSettings: Map<String, String> = emptyMap()
     private var rootProps: Map<String, String> = emptyMap()
+    private var realProps: Map<String, String> = emptyMap()
+    private var moduleDisabled = false
+    private var disableReason: String? = null
+    private var xposedInstalled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,7 +74,12 @@ class MainActivity : AppCompatActivity() {
             val callers = ServiceClient.records(this)
                 .sortedByDescending { it.getInt(Bridge.REC_COUNT) }
             val truth = ServiceClient.trueSettings(this, Config.SPOOF_KEYS.toTypedArray())
+            val xposed = runCatching { packageManager.getPackageInfo(XPOSED_PKG, 0); true }.getOrDefault(false)
             runOnUiThread {
+                realProps = snapshot.realProps
+                moduleDisabled = snapshot.moduleDisabled
+                disableReason = snapshot.disableReason
+                xposedInstalled = xposed
                 rootAvailable = snapshot.rootAvailable
                 moduleInstalled = snapshot.moduleInstalled
                 hooksKilled = snapshot.hooksKilled
@@ -111,10 +121,19 @@ class MainActivity : AppCompatActivity() {
                 if (installed) {
                     moduleInstalled = true
                     val written = Root.writeConfig(snapshot)
-                    Root.syncPackages(snapshot)
-                    if (written && !snapshot.masksProps()) Root.restoreProps()
-                    Root.refreshDescription()
-                    if (!written) runOnUiThread { toast("Could not write the module config") }
+                    if (written) {
+                        Root.syncPackages(snapshot)
+                        if (!snapshot.masksProps()) Root.restoreProps()
+                        Root.refreshDescription()
+                    } else {
+                        val onDisk = Root.readConfig()
+                        runOnUiThread {
+                            onDisk?.let { config = it }
+                            renderContent()
+                            toast("Could not write the module config, change undone")
+                        }
+                        return@runCatching
+                    }
                 } else {
                     runOnUiThread { toast("Module not reachable, settings not saved") }
                 }
@@ -146,11 +165,19 @@ class MainActivity : AppCompatActivity() {
             DuckUi.TAB_DIAGNOSTICS -> {
                 ui.content.addView(ui.sectionLabel("Diagnostics"))
                 ui.content.addView(diagnosticsCard())
+                ui.content.addView(ui.linkRow("Refresh") { reload() })
+                ui.content.addView(ui.linkRow("Copy a report for a bug") { copyReport() })
                 ui.content.addView(ui.sectionLabel("What this app sees vs the device"))
                 ui.content.addView(readingsCard())
             }
             else -> {
                 ui.content.addView(statusCard())
+                if (needsReboot()) ui.content.addView(ui.linkRow("Reboot now") { confirmReboot() })
+                versionDrift()?.let { ui.content.addView(ui.noteRow(it)) }
+                if (xposedInstalled) ui.content.addView(ui.noteRow(
+                    "The Xposed variant of DuckUSB is also installed. Use one variant only: " +
+                        "uninstall the other, then reboot."
+                ))
                 ui.content.addView(ui.sectionLabel("Module"))
                 ui.content.addView(infoCard())
                 ui.content.addView(
@@ -174,29 +201,74 @@ class MainActivity : AppCompatActivity() {
         val title = when {
             !rootAvailable -> "No root access"
             !moduleInstalled -> "Module not installed"
+            moduleDisabled -> "Module is disabled"
             hooksKilled -> "Hooks disabled"
             config.paused -> "Paused"
             !config.hookSystemServer || !config.frameworkMode -> "Framework mode is off"
             !serviceLive() -> "Reboot needed"
             !config.spoofSettings -> "Settings spoof is off"
-            else -> "Active — framework mode"
+            else -> "Working"
         }
         val detail = when {
             !rootAvailable -> "Grant root in your root manager so the app can read and write the module configuration."
             !moduleInstalled -> "Flash the module zip, then reboot."
-            hooksKilled -> "The kill switch or the boot watchdog disabled every hook. Turn it back on below, then reboot."
-            config.paused -> "Everything reads true again. The hooks stay loaded until reboot."
-            !config.hookSystemServer || !config.frameworkMode -> "Nothing is spoofing. Turn framework mode on below, then reboot."
+            moduleDisabled -> "Enable DuckUSB in your root manager, then reboot."
+            hooksKilled -> "${killReason()}. Every app reads the truth. Turn the Kill switch off on the Behaviour tab, then reboot."
+            config.paused -> "Everything reads the truth. Unpause any time, no reboot needed."
+            !config.hookSystemServer || !config.frameworkMode -> "Nothing is spoofing. Turn framework mode on in the Behaviour tab, then reboot."
             !serviceLive() -> "Framework mode is on but its hook is not live in system_server. Nothing is spoofing until you reboot."
             !config.spoofSettings -> "The hook is live but the settings spoof is switched off."
             config.frameworkAllApps -> "Hook live in system_server, covering every app"
-            config.targets.isEmpty() -> "Hook live, but no app is selected. Pick some under Coverage."
+            config.targets.isEmpty() -> "Hook live, but no app is chosen yet. Pick some under Coverage on the Behaviour tab."
             else -> "Hook live in system_server, covering ${config.targets.size} app(s)"
         }
-        return ui.heroCard(title, detail, health, "Pause", config.paused, moduleInstalled) { checked ->
+        return ui.heroCard(title, detail, health, "Pause", config.paused, moduleInstalled && !moduleDisabled) { checked ->
             config.paused = checked
             save()
             renderContent()
+        }
+    }
+
+    private fun killReason(): String = disableReason?.replaceFirstChar { it.uppercase() } ?: "The Kill switch is on"
+
+    private fun needsReboot(): Boolean = rootAvailable && moduleInstalled && !moduleDisabled && !hooksKilled &&
+        config.frameworkMode && config.hookSystemServer && !serviceLive()
+
+    private fun versionDrift(): String? {
+        val module = moduleVersion?.removePrefix("v")?.trim() ?: return null
+        val manager = appVersion().removePrefix("v").trim()
+        if (manager == "?" || module == manager) return null
+        return "The module is $module but this app is $manager. Install the matching zip and app from the same release."
+    }
+
+    private fun confirmReboot() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Reboot now?")
+            .setMessage("The phone restarts right away.")
+            .setPositiveButton("Reboot") { _, _ -> queued { Root.reboot() } }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun copyReport() {
+        toast("Collecting…")
+        queued {
+            val root = if (rootAvailable) Root.report() else "no root"
+            val text = buildString {
+                appendLine("DuckUSB Zygisk manager ${appVersion()}, module ${moduleVersion ?: "not installed"}")
+                appendLine("Zygisk: $zygiskFlavor, injected here: $live")
+                appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}, ${Build.DISPLAY}")
+                appendLine("Service live: ${serviceLive()}, hooks: ${serviceState?.getInt(Bridge.STATE_HOOKS)}, apps spoofed: ${records.size}")
+                appendLine("## readings (app sees / real)")
+                for (key in Config.SPOOF_KEYS) appendLine("$key ${globalSetting(key)} / ${serviceSettings[key] ?: rootSettings[key]}")
+                for (key in PROP_KEYS) appendLine("$key ${rootProps[key]} / ${realProps[key]}")
+                appendLine(root)
+            }
+            runOnUiThread {
+                val clip = getSystemService(android.content.ClipboardManager::class.java)
+                clip?.setPrimaryClip(android.content.ClipData.newPlainText("DuckUSB report", text))
+                toast("Report copied. Paste it into a GitHub issue.")
+            }
         }
     }
 
@@ -216,7 +288,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun diagnosticsCard(): View {
         val card = ui.outlinedCard()
-        card.setOnClickListener { reload() }
         val col = ui.column()
         val state = serviceState
         if (state == null) {
@@ -232,7 +303,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.statRow("service version", state.getInt(Bridge.STATE_VERSION).toString()))
         col.addView(ui.statRow("provider hooks", state.getInt(Bridge.STATE_HOOKS).toString()))
         col.addView(
-            ui.statRow("armed", "${state.getLong(Bridge.STATE_INSTALLED_AT) / 1000}s into this boot")
+            ui.statRow("active since", "${state.getLong(Bridge.STATE_INSTALLED_AT) / 1000}s after boot")
         )
         col.addView(ui.statRow("apps spoofed", records.size.toString()))
         col.addView(
@@ -276,13 +347,14 @@ class MainActivity : AppCompatActivity() {
         }
         col.addView(ui.thinDivider())
         for (key in PROP_KEYS) {
-            col.addView(ui.readingRow(key, systemProperty(key), rootProps[key]))
+            col.addView(ui.readingRow(key, rootProps[key] ?: systemProperty(key), realProps[key]))
         }
         col.addView(
             ui.noteRow(
-                "Left chip is what this app reads, right chip is the real value read in " +
-                    "system_server (or by root for the properties). DuckUSB never spoofs itself, " +
-                    "so a mismatch here means something else on this device is spoofing this app."
+                "Settings: left is what this app reads, right is the real value from system_server. " +
+                    "DuckUSB never spoofs itself, so a mismatch there means something else is spoofing this app. " +
+                    "Properties: left is what every app reads, right is the real value. " +
+                    "A mismatch there is the USB property mask at work."
             )
         )
         card.addView(col)
@@ -345,7 +417,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
             DuckUi.Icons.tag, "Mask the USB config property",
-            "persist.sys.usb.config and sys.usb.state read mtp and init.svc.adbd reads stopped, in the property area itself so every read route agrees. sys.usb.config is left alone, so adbd keeps running. With framework mode on, the USB state broadcast drops adb for covered apps too. Follows Pause and the USB debugging spoof, and turning it off puts the real values back.",
+            "persist.sys.usb.config and sys.usb.state drop adb from their function list, in the property area itself so every read route agrees. sys.usb.config is left alone, so adbd keeps running. init.svc.adbd reads stopped only while adbd's debugger socket is held too (see Hide the adbd sockets); otherwise it stays running, because a stopped adbd that still answers is a contradiction detectors flag. The USB state broadcast drops adb for covered apps too. Follows Pause and the USB debugging spoof; turning it off puts the real values back. Only masks once some app is covered.",
             config.spoofProps,
         ) {
             config.spoofProps = it
@@ -365,7 +437,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
             DuckUi.Icons.usb, "Hide the adbd sockets",
-            "Removes the /dev/socket/adbd node once system_server has connected to it, and holds the @jdwp-control name from boot, so connect probes agree with init.svc.adbd reading stopped. Only needed where the kernel does not hide them already. Nothing is injected. COST: debugger attach and adb jdwp stop working until you turn this off and reboot. Needs the USB config property mask and a reboot.",
+            "Removes the /dev/socket/adbd node once system_server has connected to it, and holds adbd's @jdwp-control name, so connect probes agree with init.svc.adbd reading stopped. Takes effect within seconds: adbd restarts once, so adb reconnects. Only needed where the kernel does not hide them already. Nothing is injected. COST: debugger attach and adb jdwp stop working while it is on. Needs the USB config property mask.",
             config.hideAdbSockets,
         ) {
             config.hideAdbSockets = it
@@ -384,15 +456,17 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
             DuckUi.Icons.power, "Kill switch",
-            "Disables every hook on the next boot without uninstalling.",
+            if (hooksKilled) "${killReason()}. Turn it off, then reboot, to load the hooks again."
+            else "Disables every hook on the next boot without uninstalling.",
             hooksKilled,
         ) {
             hooksKilled = it
             renderContent()
-            background {
+            queued {
                 Root.setHooksKilled(it)
                 if (it) Root.restoreProps()
                 Root.refreshDescription()
+                if (!it) runOnUiThread { disableReason = null; renderContent() }
             }
         })
         card.addView(col)

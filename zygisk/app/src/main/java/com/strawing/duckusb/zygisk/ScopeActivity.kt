@@ -46,6 +46,28 @@ class ScopeActivity : AppCompatActivity() {
             setPadding(dp(12), dp(8), dp(12), 0)
         }
 
+        container.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(TextView(this@ScopeActivity).apply {
+                text = "←"
+                gravity = android.view.Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                setTextColor(attr(MR.attr.colorOnSurface))
+                contentDescription = "Back"
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { finish() }
+            })
+            addView(TextView(this@ScopeActivity).apply {
+                text = "Choose apps"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(attr(MR.attr.colorOnSurface))
+            })
+        })
+
         note = TextView(this).apply {
             text = "Loading…"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -123,10 +145,13 @@ class ScopeActivity : AppCompatActivity() {
                 config = read
                 selected.clear()
                 selected.addAll(read.targets)
-                note.text = if (read.frameworkAllApps) {
-                    "\"Cover every app\" is on, so this list is ignored — every app already reads USB debugging as off."
-                } else {
-                    "Ticked apps read USB debugging as off. Nothing is injected into them; the lie is told in system_server."
+                note.text = when {
+                    !read.frameworkMode || !read.hookSystemServer ->
+                        "Framework mode is off, so nothing is spoofed yet. Turn it on in the Behaviour tab, then reboot."
+                    read.frameworkAllApps ->
+                        "\"Cover every app\" is on, so this list is ignored. Every app already reads USB debugging as off."
+                    else ->
+                        "Ticked apps read USB debugging as off. Nothing is injected into them. An app that is already open picks the change up after you close and reopen it."
                 }
                 all = entries
                 loaded = true
