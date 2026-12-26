@@ -7,6 +7,30 @@ import com.strawing.duckusb.common.Config
 
 object CursorSpoof {
 
+    private val NAME_ARG = Regex("""^\s*name\s*=\s*\?\s*$""", RegexOption.IGNORE_CASE)
+    private val NAME_LITERAL = Regex("""^\s*name\s*=\s*'([^']*)'\s*$""", RegexOption.IGNORE_CASE)
+    private const val QUERY_SELECTION = "android:query-arg-sql-selection"
+    private const val QUERY_SELECTION_ARGS = "android:query-arg-sql-selection-args"
+
+    fun keyOf(args: List<Any?>): String? {
+        val uriAt = args.indexOfFirst { it is android.net.Uri }
+        val uri = args.getOrNull(uriAt) as? android.net.Uri
+        uri?.pathSegments?.getOrNull(1)?.let { return it }
+        var where: String? = null
+        var whereArgs: Array<*>? = null
+        val bundle = args.firstOrNull { it is android.os.Bundle } as? android.os.Bundle
+        if (bundle != null) {
+            where = runCatching { bundle.getString(QUERY_SELECTION) }.getOrNull()
+            whereArgs = runCatching { bundle.getStringArray(QUERY_SELECTION_ARGS) }.getOrNull()
+        } else if (uriAt >= 0) {
+            where = args.getOrNull(uriAt + 2) as? String
+            whereArgs = args.getOrNull(uriAt + 3) as? Array<*>
+        }
+        where ?: return null
+        if (NAME_ARG.matches(where)) return whereArgs?.firstOrNull() as? String
+        return NAME_LITERAL.matchEntire(where)?.groupValues?.get(1)
+    }
+
     fun rewrite(cursor: Cursor, fallbackKey: String?, resolver: ContentResolver? = null): Cursor? {
         if (cursor.count <= 0) return null
         val columns = cursor.columnNames ?: return null

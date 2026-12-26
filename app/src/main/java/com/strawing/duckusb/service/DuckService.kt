@@ -4,12 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.SystemClock
+import android.os.UserHandle
 import android.util.ArrayMap
 import android.util.SparseBooleanArray
 import com.strawing.duckusb.Config
@@ -74,16 +75,13 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
     }
 
     fun isManager(uid: Int): Boolean = cached(managerCache, uid) { pm, packages ->
-        Config.PKG in packages && (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || isDebuggable(pm) ||
-            pm.hasSigningCertificate(Config.PKG, managerCert, PackageManager.CERT_INPUT_SHA256))
+        Config.PKG in packages && (Build.VERSION.SDK_INT < Build.VERSION_CODES.P ||
+            pm.hasSigningCertificate(uid, managerCert, PackageManager.CERT_INPUT_SHA256))
     }
 
     fun isSpared(uid: Int): Boolean = cached(spareCache, uid) { _, packages ->
         packages.any { it in Config.SPARE_PACKAGES }
     }
-
-    private fun isDebuggable(pm: PackageManager): Boolean =
-        (pm.getApplicationInfo(Config.PKG, 0).flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     private inline fun cached(
         cache: SparseBooleanArray,
@@ -130,13 +128,19 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
         }
         val token = Binder.clearCallingIdentity()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                context.registerReceiver(receiver, filter)
-            }
+            val all = UserHandle::class.java.getField("ALL").get(null)
+            Context::class.java.getMethod(
+                "registerReceiverAsUser", BroadcastReceiver::class.java, UserHandle::class.java,
+                IntentFilter::class.java, String::class.java, Handler::class.java,
+            ).invoke(context, receiver, all, filter, null, null)
         } catch (_: Throwable) {
-            watching = false
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    context.registerReceiver(receiver, filter)
+                }
+            }.onFailure { watching = false }
         } finally {
             Binder.restoreCallingIdentity(token)
         }

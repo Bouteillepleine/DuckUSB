@@ -12,15 +12,16 @@ data class DuckConfig(
     var hideNotif: Boolean = true,
     var coverQueryPath: Boolean = true,
     var verboseLog: Boolean = false,
-    var hookSystemServer: Boolean = false,
-    var frameworkMode: Boolean = false,
+    var hookSystemServer: Boolean = true,
+    var frameworkMode: Boolean = true,
     var frameworkAllApps: Boolean = false,
     var targets: MutableSet<String> = LinkedHashSet(),
 ) {
     private var raw: String? = null
 
     fun masksProps(): Boolean =
-        !paused && spoofProps && hookSystemServer && frameworkMode && spoofSettings
+        !paused && spoofProps && hookSystemServer && frameworkMode && spoofSettings &&
+            (frameworkAllApps || targets.isNotEmpty())
 
     fun isTarget(pkg: String?): Boolean {
         if (pkg == null) return false

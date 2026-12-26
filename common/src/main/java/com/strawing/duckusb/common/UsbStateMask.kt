@@ -14,7 +14,7 @@ import java.lang.reflect.Field
  */
 object UsbStateMask {
 
-    const val METHOD = "registerReceiverWithFeature"
+    val METHODS = arrayOf("registerReceiverWithFeature", "registerReceiver")
 
     val OWNERS = arrayOf(
         "com.android.server.am.ActivityManagerService",
@@ -23,6 +23,26 @@ object UsbStateMask {
 
     const val RECORD_CLASS = "com.android.server.am.BroadcastRecord"
     const val RECEIVER_INTENT = "getReceiverIntent"
+
+    const val LEGACY_QUEUE_CLASS = "com.android.server.am.BroadcastQueue"
+    const val LEGACY_DELIVER = "performReceiveLocked"
+
+    @Volatile
+    private var processUid: Field? = null
+
+    fun intentIndex(params: Array<Class<*>>): Int = params.indexOfFirst { it == Intent::class.java }
+
+    fun processUid(app: Any?): Int? {
+        if (app == null) return null
+        return try {
+            val field = processUid ?: app.javaClass.getDeclaredField("uid")
+                .apply { isAccessible = true }
+                .also { processUid = it }
+            field.getInt(app)
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     private const val ACTION_USB_STATE = "android.hardware.usb.action.USB_STATE"
     private const val FUNCTION_ADB = "adb"

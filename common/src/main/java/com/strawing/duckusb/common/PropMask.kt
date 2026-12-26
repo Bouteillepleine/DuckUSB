@@ -2,23 +2,56 @@ package com.strawing.duckusb.common
 
 object PropMask {
 
-    val RESTORE_SCRIPT: String = """
-        (
+    private fun sh(script: String) = script.trimIndent().replace('¤', '$')
+
+    val FUNCS: String = sh("""
+        noadb() { echo "¤1" | awk -F, '{o="";for(i=1;i<=NF;i++)if(¤i!="adb"&&¤i!="")o=(o==""?¤i:o","¤i);print(o==""?"mtp":o)}'; }
+        jdwp_live() { grep -qE ' 00010000 0005 [0-9A-Fa-f]+ [0-9]+ @jdwp-control¤' /proc/net/unix 2>/dev/null; }
+        true_persist() {
+            TP=¤("¤RP" -P persist.sys.usb.config 2>/dev/null)
+            case "¤TP" in ''|*[!a-z0-9,_]*) TP=¤(getprop sys.usb.config) ;; esac
+            [ -z "¤TP" ] && TP=mtp
+            echo "¤TP"
+        }
+        mask_pairs() {
+            CFG=¤(getprop sys.usb.config)
+            echo "persist.sys.usb.config=¤(noadb "¤(true_persist)")"
+            [ "¤(getprop sys.usb.state)" = "¤CFG" ] && echo "sys.usb.state=¤(noadb "¤CFG")"
+            if jdwp_live; then
+                [ "¤(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && echo "init.svc.adbd=running"
+            else
+                echo "init.svc.adbd=stopped"
+            fi
+        }
+        apply_mask() {
+            for pair in ¤(mask_pairs); do
+                key=¤{pair%%=*}
+                want=¤{pair#*=}
+                [ "¤(getprop ¤key)" = "¤want" ] || "¤RP" -n "¤key" "¤want"
+            done
+        }
+        restore_mask() {
+            T=¤(true_persist)
+            C=¤(getprop persist.sys.usb.config)
+            [ "¤C" != "¤T" ] && case "¤C" in *adb*) ;; *) "¤RP" -n persist.sys.usb.config "¤T" ;; esac
+            T=¤(getprop sys.usb.config)
+            [ -z "¤T" ] && T=mtp
+            C=¤(getprop sys.usb.state)
+            [ "¤C" != "¤T" ] && case "¤C" in *adb*) ;; *) "¤RP" -n sys.usb.state "¤T" ;; esac
+            [ "¤(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && "¤RP" -n init.svc.adbd running
+            true
+        }
+    """)
+
+    val FIND_RESETPROP: String = sh("""
         RP=
         for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
-            [ -x "${'$'}candidate" ] && RP="${'$'}candidate" && break
+            [ -x "¤candidate" ] && RP="¤candidate" && break
         done
-        [ -z "${'$'}RP" ] && RP=${'$'}(command -v resetprop 2>/dev/null)
-        [ -z "${'$'}RP" ] && exit 1
-        TRUE_CFG=${'$'}(getprop sys.usb.config)
-        [ -z "${'$'}TRUE_CFG" ] && TRUE_CFG=mtp
-        TRUE_PERSIST=${'$'}("${'$'}RP" -P persist.sys.usb.config 2>/dev/null)
-        case "${'$'}TRUE_PERSIST" in ''|*[!a-z0-9,_]*) TRUE_PERSIST=${'$'}TRUE_CFG ;; esac
-        pidof adbd >/dev/null 2>&1 && ADBD=running || ADBD=stopped
-        [ "${'$'}(getprop persist.sys.usb.config)" = "mtp" ] && "${'$'}RP" -n persist.sys.usb.config "${'$'}TRUE_PERSIST"
-        [ "${'$'}(getprop init.svc.adbd)" = "stopped" ] && "${'$'}RP" -n init.svc.adbd "${'$'}ADBD"
-        [ "${'$'}(getprop sys.usb.state)" = "mtp" ] && "${'$'}RP" -n sys.usb.state "${'$'}TRUE_CFG"
-        exit 0
-        )
-    """.trimIndent()
+        [ -z "¤RP" ] && RP=¤(command -v resetprop 2>/dev/null)
+    """)
+
+    val RESTORE_SCRIPT: String = "(\n$FIND_RESETPROP\n[ -z \"\$RP\" ] && exit 1\n$FUNCS\nrestore_mask\nexit 0\n)"
+
+    val APPLY_SCRIPT: String = "(\n$FIND_RESETPROP\n[ -z \"\$RP\" ] && exit 1\n$FUNCS\napply_mask\nexit 0\n)"
 }

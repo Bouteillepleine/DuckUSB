@@ -56,6 +56,14 @@ object Config {
 
     val ADB_CHANNELS = setOf("DEVELOPER", "DEVELOPER_IMPORTANT")
     val ADB_POSTERS = setOf(SYSTEM_SERVER_PACKAGE, SYSTEM_UI_PACKAGE)
+    val ADB_NOTIFICATION_IDS = setOf(26, 62)
+
+    const val LIVE_KEY = "duckusb_live"
+
+    fun isLivePing(args: List<Any?>): Boolean {
+        val at = args.indexOf("GET_global")
+        return at >= 0 && args.getOrNull(at + 1) == LIVE_KEY
+    }
 
     const val SETTINGS_AUTHORITY = "settings"
     const val CALL_VALUE = "value"

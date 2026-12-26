@@ -18,7 +18,7 @@ object AppPart {
 
     private fun armPropSpoof(packageName: String?) {
         val config = ModuleConfig.config
-        if (ModuleConfig.disabled || config.paused || !config.spoofUsbState) return
+        if (ModuleConfig.disabled || !config.spoofUsbState || !config.masksProps()) return
 
         val overrides = LinkedHashMap(Config.PROP_OVERRIDES)
         if (overrides.isEmpty()) return

@@ -1,7 +1,7 @@
 MODDIR=${0%/*}
 PROP="$MODDIR/module.prop"
 CONFIG="$MODDIR/config.json"
-BASE="Hides USB debugging, wireless debugging and Developer Options from every app."
+BASE="Hides USB debugging, wireless debugging and Developer Options from chosen apps."
 
 [ -f "$PROP" ] || exit 0
 
@@ -12,19 +12,21 @@ flag() {
 
 if [ -f "$MODDIR/disable_hooks" ]; then
     STATUS="⛔ Hooks disabled"
-    DETAIL="Every app reads the truth. Turn the kill switch off, then reboot."
+    WHY=$(head -n 1 "$MODDIR/disable_hooks" 2>/dev/null)
+    [ -n "$WHY" ] || WHY="by the kill switch"
+    DETAIL="$WHY. Every app reads the truth. Open DuckUSB, turn the kill switch off, then reboot"
 elif ! [ -f "$CONFIG" ]; then
     STATUS="⚠️ No configuration"
     DETAIL="$BASE"
 elif flag paused; then
     STATUS="⏸️ Paused"
-    DETAIL="Hooks are loaded but everything reads true."
+    DETAIL="Everything reads the truth until you unpause"
 elif ! flag frameworkMode || ! flag hookSystemServer; then
     STATUS="⚠️ Framework mode off"
-    DETAIL="Nothing is spoofing. Turn it on in the app, then reboot."
+    DETAIL="Nothing is spoofing. Turn it on in the app, then reboot"
 elif ! flag spoofSettings; then
     STATUS="⚠️ Settings spoof off"
-    DETAIL="The hook is live but the settings spoof is switched off."
+    DETAIL="The hook is live but the settings spoof is switched off"
 else
     STATUS="✅ Active"
     if flag frameworkAllApps; then
@@ -43,5 +45,4 @@ TMP="$MODDIR/.module.prop.new"
 awk -v d="$DESC" '/^description=/ { print "description=" d; found = 1; next } { print }
     END { if (!found) print "description=" d }' "$PROP" > "$TMP" 2>/dev/null || exit 0
 [ -s "$TMP" ] || { rm -f "$TMP"; exit 0; }
-cat "$TMP" > "$PROP"
-rm -f "$TMP"
+mv -f "$TMP" "$PROP"
