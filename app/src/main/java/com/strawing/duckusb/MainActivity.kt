@@ -247,7 +247,11 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Scope: ${moduleScope?.joinToString() ?: "unknown"}")
                 appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}, ${Build.DISPLAY}")
                 appendLine("Hook live: ${frameworkLive()}, hooks: ${svcState?.getInt("hookCount")}, apps spoofed: ${svcRecords.size}")
-                appendLine("Prefs: " + Config.BOOLEAN_KEYS.joinToString { "$it=${prefs.getBoolean(it, false)}" })
+                appendLine(
+                    "Prefs: paused=${flag(Config.KEY_PAUSED, false)} spoof=${flag(Config.KEY_SPOOF, true)} " +
+                        "hideNotif=${flag(Config.KEY_HIDE_NOTIF, true)} coverQuery=${flag(Config.KEY_COVER_QUERY, true)} " +
+                        "verbose=${flag(Config.KEY_VERBOSE_LOG, false)} propMask=$propMaskInstalled"
+                )
                 appendLine("## readings (app sees / real)")
                 for (key in SETTING_KEYS) appendLine("$key ${globalSetting(key)} / ${serviceSettings[key] ?: rootSettings[key]}")
                 for (key in PROP_KEYS) appendLine("$key ${systemProperty(key)} / ${realProps[key]}")
@@ -447,7 +451,7 @@ class MainActivity : AppCompatActivity() {
             "Settings: left is what this app reads, right is the real value from system_server. " +
                 "DuckUSB never spoofs itself, so a mismatch there means something else is spoofing this app. " +
                 "Properties: left is what every app reads, right is the real value (needs root). " +
-                "A mismatch there is the USB property mask at work."
+                "A mismatch there is the USB property mask at work. * means inferred from sys.usb.config."
         ))
         card.addView(col)
         return card

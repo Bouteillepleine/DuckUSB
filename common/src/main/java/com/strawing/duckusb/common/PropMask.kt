@@ -24,23 +24,31 @@ object PropMask {
             fi
         }
         apply_mask() {
+            rc=0
             for pair in ¤(mask_pairs); do
                 key=¤{pair%%=*}
                 want=¤{pair#*=}
-                [ "¤(getprop ¤key)" = "¤want" ] || "¤RP" -n "¤key" "¤want"
+                [ "¤(getprop ¤key)" = "¤want" ] || "¤RP" -n "¤key" "¤want" || rc=1
             done
+            return ¤rc
         }
         restore_mask() {
             T=¤(true_persist)
             C=¤(getprop persist.sys.usb.config)
-            [ "¤C" != "¤T" ] && case "¤C" in *adb*) ;; *) "¤RP" -n persist.sys.usb.config "¤T" ;; esac
+            [ "¤C" != "¤T" ] && case "¤C" in "¤(noadb "¤T")"|mtp) "¤RP" -n persist.sys.usb.config "¤T" ;; esac
             T=¤(getprop sys.usb.config)
             [ -z "¤T" ] && T=mtp
             C=¤(getprop sys.usb.state)
-            [ "¤C" != "¤T" ] && case "¤C" in *adb*) ;; *) "¤RP" -n sys.usb.state "¤T" ;; esac
+            [ "¤C" != "¤T" ] && case "¤C" in "¤(noadb "¤T")"|mtp) "¤RP" -n sys.usb.state "¤T" ;; esac
             [ "¤(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && "¤RP" -n init.svc.adbd running
             true
         }
+    """)
+
+    val REAL_STATE: String = sh("""
+        S=¤(getprop sys.usb.state)
+        C=¤(getprop sys.usb.config)
+        if [ "¤S" != "¤C" ] && [ "¤S" = "¤(noadb "¤C")" ]; then echo "sys.usb.state=¤C*"; else echo "sys.usb.state=¤S"; fi
     """)
 
     val FIND_RESETPROP: String = sh("""
@@ -53,5 +61,5 @@ object PropMask {
 
     val RESTORE_SCRIPT: String = "(\n$FIND_RESETPROP\n[ -z \"\$RP\" ] && exit 1\n$FUNCS\nrestore_mask\nexit 0\n)"
 
-    val APPLY_SCRIPT: String = "(\n$FIND_RESETPROP\n[ -z \"\$RP\" ] && exit 1\n$FUNCS\napply_mask\nexit 0\n)"
+    val APPLY_SCRIPT: String = "(\n$FIND_RESETPROP\n[ -z \"\$RP\" ] && exit 1\n$FUNCS\napply_mask\nexit \$?\n)"
 }

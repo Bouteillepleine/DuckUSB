@@ -27,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private var tab = DuckUi.TAB_STATUS
     private var config = DuckConfig()
     private var configLoaded = false
+    private var confirmed = DuckConfig()
     private var rootAvailable = false
     private var moduleInstalled = false
     private var hooksKilled = false
@@ -85,6 +86,7 @@ class MainActivity : AppCompatActivity() {
                 hooksKilled = snapshot.hooksKilled
                 snapshot.config?.let {
                     config = it
+                    confirmed = it.copy(targets = LinkedHashSet(it.targets))
                     configLoaded = true
                 }
                 moduleVersion = snapshot.moduleVersion
@@ -122,13 +124,14 @@ class MainActivity : AppCompatActivity() {
                     moduleInstalled = true
                     val written = Root.writeConfig(snapshot)
                     if (written) {
+                        runOnUiThread { confirmed = snapshot.copy(targets = LinkedHashSet(snapshot.targets)) }
                         Root.syncPackages(snapshot)
                         if (!snapshot.masksProps()) Root.restoreProps()
                         Root.refreshDescription()
                     } else {
                         val onDisk = Root.readConfig()
                         runOnUiThread {
-                            onDisk?.let { config = it }
+                            config = onDisk ?: confirmed.copy(targets = LinkedHashSet(confirmed.targets))
                             renderContent()
                             toast("Could not write the module config, change undone")
                         }
@@ -354,7 +357,7 @@ class MainActivity : AppCompatActivity() {
                 "Settings: left is what this app reads, right is the real value from system_server. " +
                     "DuckUSB never spoofs itself, so a mismatch there means something else is spoofing this app. " +
                     "Properties: left is what every app reads, right is the real value. " +
-                    "A mismatch there is the USB property mask at work."
+                    "A mismatch there is the USB property mask at work. * means inferred from sys.usb.config."
             )
         )
         card.addView(col)
