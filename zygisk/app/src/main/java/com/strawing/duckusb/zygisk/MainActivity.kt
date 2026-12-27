@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private var config = DuckConfig()
     private var configLoaded = false
     private var confirmed = DuckConfig()
+    private var editRev = 0
     private var rootAvailable = false
     private var moduleInstalled = false
     private var hooksKilled = false
@@ -117,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val snapshot = config.copy(targets = LinkedHashSet(config.targets))
+        val rev = ++editRev
         Root.writer.execute {
             runCatching {
                 val installed = moduleInstalled || Root.moduleInstalled()
@@ -131,8 +133,10 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         val onDisk = Root.readConfig()
                         runOnUiThread {
-                            config = onDisk ?: confirmed.copy(targets = LinkedHashSet(confirmed.targets))
-                            renderContent()
+                            if (rev == editRev) {
+                                config = onDisk ?: confirmed.copy(targets = LinkedHashSet(confirmed.targets))
+                                renderContent()
+                            }
                             toast("Could not write the module config, change undone")
                         }
                         return@runCatching
