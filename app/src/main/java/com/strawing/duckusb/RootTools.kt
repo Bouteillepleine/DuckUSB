@@ -185,7 +185,11 @@ object RootTools {
         return if (paused) {
             exec("touch $PAUSE_FILE; $STOP_WORKER").isSuccess && (!installed || restoreProp())
         } else {
-            exec("rm -f $PAUSE_FILE").isSuccess && (!installed || (applyNow() && exec(ENSURE_WORKER).isSuccess))
+            val removed = exec("rm -f $PAUSE_FILE").isSuccess
+            if (!installed) return removed
+            val applied = applyNow()
+            val started = exec(ENSURE_WORKER).isSuccess
+            removed && applied && started
         }
     }
 
