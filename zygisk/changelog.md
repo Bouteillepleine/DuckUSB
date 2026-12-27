@@ -1,3 +1,11 @@
+## 2.2.5
+- Fixes the Duck Detector JDWP contradiction (#17): init.svc.adbd stays real while adbd answers
+- Hide the adbd sockets works live, adbd gets its socket back when turned off
+- Framework mode on by default; prop mask only once an app is covered
+- Masks drop adb from the real USB function list
+- Boot guard on system_server restarts, with the reason on the module card
+- Manager: cause-specific status, reboot button, real values, bug report, version drift warning
+
 ## 2.2.4
 - Settings caches refresh on Android 17
 - Pause, the spoof switch and the prop mask apply live, with the real props restored
