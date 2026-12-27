@@ -4,7 +4,6 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -295,8 +294,8 @@ class DuckUi(private val activity: Activity) {
             setTextColor(onSurfaceVar)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             gravity = Gravity.END
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(220)
+            setPadding(dp(12), 0, 0, 0)
         })
     }
 
@@ -314,22 +313,26 @@ class DuckUi(private val activity: Activity) {
         addView(chip(value))
     }
 
-    fun callerRow(name: String, value: String): View = LinearLayout(activity).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(5), 0, dp(5))
-        addView(TextView(activity).apply {
-            text = name
-            setTextColor(onSurface)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    fun callerRow(name: String, count: Int, keys: String): View = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(7), 0, dp(7))
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(activity).apply {
+                text = name
+                setTextColor(onSurface)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(chip("$count×"))
         })
-        addView(chip(value).apply {
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            maxWidth = dp(200)
+        addView(TextView(activity).apply {
+            text = keys
+            setTextColor(onSurfaceVar)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(3), 0, 0)
         })
     }
 
