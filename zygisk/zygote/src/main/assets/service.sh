@@ -92,8 +92,8 @@ holder_running() { pidof duckusb-jdwp >/dev/null 2>&1; }
 # adbd binds @jdwp-control once, when it starts, and never retries. The holder keeps trying to
 # bind it, so restarting adbd once hands the name to the holder before the new adbd reaches it.
 ADBD_KICKED=0
-HELD=0
-holder_running && HELD=1
+HELD_FILE="$MODDIR/jdwp_held"
+holder_running && touch "$HELD_FILE"
 ensure_holder() {
     if ! holder_running; then
         [ -f "$HOLD" ] || { log -t DuckUSB "jdwp holder missing for $(getprop ro.product.cpu.abi)"; return 0; }
@@ -102,9 +102,9 @@ ensure_holder() {
         sleep 1
         log -t DuckUSB "jdwp holder started"
     fi
-    HELD=1
-    if jdwp_live && [ "$ADBD_KICKED" = 0 ]; then
-        ADBD_KICKED=1
+    touch "$HELD_FILE"
+    if jdwp_live && [ "$ADBD_KICKED" -lt 3 ]; then
+        ADBD_KICKED=$((ADBD_KICKED + 1))
         P=$(pidof adbd)
         [ -n "$P" ] && kill -9 $P && log -t DuckUSB "restarted adbd so the holder takes @jdwp-control"
     fi
@@ -112,8 +112,8 @@ ensure_holder() {
 
 release_holder() {
     ADBD_KICKED=0
-    [ "$HELD" = 1 ] || holder_running || return 0
-    HELD=0
+    [ -f "$HELD_FILE" ] || holder_running || return 0
+    rm -f "$HELD_FILE"
     for H in $(pidof duckusb-jdwp); do kill -9 "$H"; done
     holder_running && { log -t DuckUSB "could not stop the jdwp holder"; return 0; }
     P=$(pidof adbd)
