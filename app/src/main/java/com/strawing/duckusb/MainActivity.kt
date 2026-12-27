@@ -429,7 +429,8 @@ class MainActivity : AppCompatActivity() {
             for (record in svcRecords) {
                 col.addView(ui.callerRow(
                     record.getString("label") ?: "uid ${record.getInt("uid")}",
-                    "${record.getInt("count")}× ${shortKeys(record.getString("keys").orEmpty())}",
+                    record.getInt("count"),
+                    shortKeys(record.getString("keys").orEmpty()),
                 ))
             }
         }

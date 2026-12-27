@@ -325,7 +325,7 @@ class MainActivity : AppCompatActivity() {
                 val uid = record.getInt(Bridge.REC_UID)
                 val count = record.getInt(Bridge.REC_COUNT)
                 val keys = record.getStringArrayList(Bridge.REC_KEYS).orEmpty()
-                col.addView(ui.callerRow(labelForUid(uid), "${count}× ${shortKeys(keys)}"))
+                col.addView(ui.callerRow(labelForUid(uid), count, shortKeys(keys)))
             }
             if (records.isNotEmpty()) {
                 col.addView(ui.linkRow("Clear") {
