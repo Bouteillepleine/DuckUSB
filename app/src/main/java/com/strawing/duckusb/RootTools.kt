@@ -105,7 +105,7 @@ object RootTools {
      * milliseconds instead of up to a minute; the timeout is only a floor, and a resetprop
      * without -w falls back to it.
      */
-    private const val WORKER_REV = "DUCKUSB_WORKER=6"
+    private const val WORKER_REV = "DUCKUSB_WORKER=7"
     private const val STOP_WORKER = "pkill -9 -f $BOOT_SCRIPT 2>/dev/null; true"
     private const val SPAWN_WORKER = "setsid sh $BOOT_SCRIPT now </dev/null >/dev/null 2>&1 &"
     private const val START_WORKER = "$STOP_WORKER; $SPAWN_WORKER"
@@ -133,7 +133,7 @@ object RootTools {
         }
         if ! hook_live; then
             [ "¤1" != now ] && sleep 20
-            hook_live || { log -t DuckUSB "xposed hook not live, usb props left real"; exit 0; }
+            hook_live || { restore_mask; log -t DuckUSB "xposed hook not live, usb props left real"; exit 0; }
         fi
         W=0
         MI=3

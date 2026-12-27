@@ -260,7 +260,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val clip = getSystemService(android.content.ClipboardManager::class.java)
                 clip?.setPrimaryClip(android.content.ClipData.newPlainText("DuckUSB report", text))
-                Toast.makeText(this, "Report copied. Paste it into a GitHub issue.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Report copied. It includes your settings, module list and DuckUSB log; read it before posting it anywhere.", Toast.LENGTH_LONG).show()
             }
         }
     }
