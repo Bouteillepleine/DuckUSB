@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Build
@@ -75,9 +76,13 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
     }
 
     fun isManager(uid: Int): Boolean = cached(managerCache, uid) { pm, packages ->
-        Config.PKG in packages && (Build.VERSION.SDK_INT < Build.VERSION_CODES.P ||
+        Config.PKG in packages && (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || debugBuild(pm) ||
             pm.hasSigningCertificate(uid, managerCert, PackageManager.CERT_INPUT_SHA256))
     }
+
+    private fun debugBuild(pm: PackageManager): Boolean = runCatching {
+        pm.getApplicationInfo(Config.PKG, 0).flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    }.getOrDefault(false)
 
     fun isSpared(uid: Int): Boolean = cached(spareCache, uid) { _, packages ->
         packages.any { it in Config.SPARE_PACKAGES }

@@ -30,7 +30,8 @@ sockets_wanted() {
     for key in hideAdbSockets spoofProps hookSystemServer frameworkMode spoofSettings; do
         grep -q "\"$key\"[[:space:]]*:[[:space:]]*true" "$CONFIG" || return 1
     done
-    return 0
+    grep -q '"frameworkAllApps"[[:space:]]*:[[:space:]]*true' "$CONFIG" && return 0
+    tr -d ' \t\r\n' < "$CONFIG" | grep -q '"targets":\["'
 }
 
 if sockets_wanted; then

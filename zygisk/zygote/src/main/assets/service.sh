@@ -23,6 +23,7 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
     case "$STARTS" in ''|*[!0-9]*) STARTS=0 ;; esac
     if [ "$STARTS" -ge 3 ] && [ ! -f "$MODDIR/disable_hooks" ]; then
         trip "system_server restarted $STARTS times before boot finished"
+        setprop ctl.restart zygote
     fi
     if [ "$i" -ge "$LIMIT" ]; then
         trip "boot did not complete in ${LIMIT}s"
@@ -66,6 +67,7 @@ flag frameworkMode && flag hookSystemServer && [ ! -f "$MODDIR/disable_hooks" ] 
 
 masking() {
     [ "$BOOT_HOOKS" = 1 ] || return 1
+    [ -f "$MODDIR/disable_hooks" ] && return 1
     flag paused && return 1
     flag spoofProps && flag spoofSettings && covered
 }
@@ -90,6 +92,8 @@ holder_running() { pidof duckusb-jdwp >/dev/null 2>&1; }
 # adbd binds @jdwp-control once, when it starts, and never retries. The holder keeps trying to
 # bind it, so restarting adbd once hands the name to the holder before the new adbd reaches it.
 ADBD_KICKED=0
+HELD=0
+holder_running && HELD=1
 ensure_holder() {
     if ! holder_running; then
         [ -f "$HOLD" ] || { log -t DuckUSB "jdwp holder missing for $(getprop ro.product.cpu.abi)"; return 0; }
@@ -98,6 +102,7 @@ ensure_holder() {
         sleep 1
         log -t DuckUSB "jdwp holder started"
     fi
+    HELD=1
     if jdwp_live && [ "$ADBD_KICKED" = 0 ]; then
         ADBD_KICKED=1
         P=$(pidof adbd)
@@ -107,12 +112,17 @@ ensure_holder() {
 
 release_holder() {
     ADBD_KICKED=0
-    holder_running || return 0
+    [ "$HELD" = 1 ] || holder_running || return 0
+    HELD=0
     for H in $(pidof duckusb-jdwp); do kill -9 "$H"; done
     holder_running && { log -t DuckUSB "could not stop the jdwp holder"; return 0; }
     P=$(pidof adbd)
-    [ -n "$P" ] && kill -9 $P
-    log -t DuckUSB "released @jdwp-control, adbd restarted to take it back"
+    if [ -n "$P" ] && ! jdwp_live; then
+        kill -9 $P
+        log -t DuckUSB "released @jdwp-control, adbd restarted to take it back"
+    else
+        log -t DuckUSB "released @jdwp-control"
+    fi
 }
 
 RP=$(find_resetprop) || {
@@ -139,20 +149,22 @@ mask_pairs() {
     fi
 }
 apply_mask() {
+    rc=0
     for pair in $(mask_pairs); do
         key=${pair%%=*}
         want=${pair#*=}
-        [ "$(getprop $key)" = "$want" ] || "$RP" -n "$key" "$want"
+        [ "$(getprop $key)" = "$want" ] || "$RP" -n "$key" "$want" || rc=1
     done
+    return $rc
 }
 restore_mask() {
     T=$(true_persist)
     C=$(getprop persist.sys.usb.config)
-    [ "$C" != "$T" ] && case "$C" in *adb*) ;; *) "$RP" -n persist.sys.usb.config "$T" ;; esac
+    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n persist.sys.usb.config "$T" ;; esac
     T=$(getprop sys.usb.config)
     [ -z "$T" ] && T=mtp
     C=$(getprop sys.usb.state)
-    [ "$C" != "$T" ] && case "$C" in *adb*) ;; *) "$RP" -n sys.usb.state "$T" ;; esac
+    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n sys.usb.state "$T" ;; esac
     [ "$(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && "$RP" -n init.svc.adbd running
     true
 }

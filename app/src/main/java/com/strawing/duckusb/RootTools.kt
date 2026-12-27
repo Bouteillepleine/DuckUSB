@@ -55,7 +55,8 @@ object RootTools {
             append("echo '#real'\n")
             append(PropMask.FIND_RESETPROP).append("\n")
             append("[ -n \"\$RP\" ] && echo \"persist.sys.usb.config=\$(\"\$RP\" -P persist.sys.usb.config 2>/dev/null)\"\n")
-            append("echo \"sys.usb.state=\$(getprop sys.usb.config)\"\n")
+            append(PropMask.FUNCS).append("\n")
+            append(PropMask.REAL_STATE).append("\n")
             append("echo \"sys.usb.config=\$(getprop sys.usb.config)\"\n")
             append("pidof adbd >/dev/null 2>&1 && echo init.svc.adbd=running || echo init.svc.adbd=stopped\n")
             append("echo '#other'\n")
@@ -104,7 +105,7 @@ object RootTools {
      * milliseconds instead of up to a minute; the timeout is only a floor, and a resetprop
      * without -w falls back to it.
      */
-    private const val WORKER_REV = "DUCKUSB_WORKER=5"
+    private const val WORKER_REV = "DUCKUSB_WORKER=6"
     private const val STOP_WORKER = "pkill -9 -f $BOOT_SCRIPT 2>/dev/null; true"
     private const val SPAWN_WORKER = "setsid sh $BOOT_SCRIPT now </dev/null >/dev/null 2>&1 &"
     private const val START_WORKER = "$STOP_WORKER; $SPAWN_WORKER"
@@ -130,8 +131,8 @@ object RootTools {
         hook_live() {
             content call --uri content://settings/global --method GET_global --arg ${CommonConfig.LIVE_KEY} 2>/dev/null | grep -q 'value=1'
         }
-        if [ "¤1" != now ] && ! hook_live; then
-            sleep 20
+        if ! hook_live; then
+            [ "¤1" != now ] && sleep 20
             hook_live || { log -t DuckUSB "xposed hook not live, usb props left real"; exit 0; }
         fi
         W=0
@@ -188,7 +189,10 @@ object RootTools {
         }
     }
 
-    fun applyNow(): Boolean = exec(PropMask.APPLY_SCRIPT).isSuccess
+    fun applyNow(): Boolean = exec(
+        "content call --uri content://settings/global --method GET_global --arg ${CommonConfig.LIVE_KEY} 2>/dev/null | grep -q 'value=1' || exit 1\n" +
+            PropMask.APPLY_SCRIPT
+    ).isSuccess
 
     /**
      * Only ever undoes our own change: the mask is memory-only, so the persisted value is
