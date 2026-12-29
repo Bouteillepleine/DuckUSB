@@ -1,5 +1,11 @@
 ## 2.2.6
 - Fixes a crash at boot next to Vector or another module that hooks the same Android function (#19)
+- USB debugging no longer turns itself off after a soft reboot or a system crash
+- The boot guard also catches a crash that starts after boot, instead of endless restarts
+- Fixes a rare crash when a call arrives while a settings or broadcast hook goes live
+- Covers query forms that still showed the real settings, and 32-bit apps
+- Android 10 and 11: hides the notification and masks USB_STATE
+- Manager: a fast change can no longer save an older list over a newer one
 - No more crash report at each boot on FinaSU
 
 ## 2.2.5
