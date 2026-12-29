@@ -11,6 +11,8 @@ trip() {
     log -t DuckUSB "$1, hooks disabled"
 }
 
+starts() { S=$(getprop sys.system_server.start_count); case "$S" in ''|*[!0-9]*) S=0 ;; esac; echo "$S"; }
+
 if [ -f "$FP_FILE" ] && [ "$(cat "$FP_FILE" 2>/dev/null)" != "$FP" ]; then
     LIMIT=900
     log -t DuckUSB "build changed since the last boot, allowing ${LIMIT}s to finish"
@@ -19,8 +21,7 @@ fi
 i=0
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
     i=$((i + 1))
-    STARTS=$(getprop sys.system_server.start_count)
-    case "$STARTS" in ''|*[!0-9]*) STARTS=0 ;; esac
+    STARTS=$(starts)
     if [ "$STARTS" -ge 3 ] && [ ! -f "$MODDIR/disable_hooks" ]; then
         trip "system_server restarted $STARTS times before boot finished"
         setprop ctl.restart zygote
@@ -33,6 +34,7 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
     sleep 1
 done
 
+BASE=$(starts)
 sleep 10
 rm -f "$MODDIR/boot_attempts"
 echo "$FP" > "$FP_FILE"
@@ -40,6 +42,21 @@ chmod 0644 "$FP_FILE"
 log -t DuckUSB "boot completed, attempt counter cleared"
 
 sh "$MODDIR/describe.sh" 2>/dev/null
+
+# The hooks go in 8 s after boot_completed, so a crash they cause shows up only now.
+(
+    n=0
+    while [ "$n" -lt 150 ]; do
+        sleep 2
+        n=$((n + 1))
+        [ -f "$MODDIR/disable_hooks" ] && exit 0
+        [ "$(starts)" -ge $((BASE + 3)) ] || continue
+        trip "system_server restarted 3 times after boot"
+        sh "$MODDIR/describe.sh" 2>/dev/null
+        setprop ctl.restart zygote
+        exit 0
+    done
+) &
 
 find_resetprop() {
     for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
@@ -185,6 +202,24 @@ case "$("$RP" -h 2>&1)" in *--wait*) WAIT=1 ;; esac
 OWNER_FILE="$MODDIR/worker.pid"
 echo $$ > "$OWNER_FILE"
 
+uptime_s() { read -r U _ < /proc/uptime; echo "${U%%.*}"; }
+system_id() { echo "$(getprop init.svc_debug_pid.zygote) $(starts)"; }
+SEEN=$(system_id)
+[ "$(starts)" -gt 1 ] && SEEN=
+REAL_UNTIL=0
+
+# Returns the moment zygote restarts. The loop below can be seconds late for a fast phone.
+watch_zygote() {
+    while Z=$(getprop init.svc_debug_pid.zygote) && [ -n "$Z" ]; do
+        "$RP" -w init.svc_debug_pid.zygote "$Z" >/dev/null 2>&1 || return 0
+        read -r OWNER < "$OWNER_FILE" 2>/dev/null
+        [ "$OWNER" = "$$" ] || return 0
+        restore_mask
+        sleep 1
+    done
+}
+[ "$WAIT" = 1 ] && { watch_zygote & }
+
 WAS_MASKING=
 while true; do
     read -r OWNER < "$OWNER_FILE" 2>/dev/null
@@ -200,6 +235,15 @@ while true; do
         continue
     fi
     WAS_MASKING=1
+    # A starting system_server turns USB debugging off when persist.sys.usb.config has no adb.
+    NOW=$(system_id)
+    if [ "$NOW" != "$SEEN" ]; then
+        SEEN=$NOW
+        REAL_UNTIL=$(($(uptime_s) + 60))
+        restore_mask
+        log -t DuckUSB "system restarted, real usb props for 60 s"
+    fi
+    [ "$(uptime_s)" -lt "$REAL_UNTIL" ] && { sleep 1; continue; }
     if flag hideAdbSockets; then
         ensure_holder
         hide_adbd_node

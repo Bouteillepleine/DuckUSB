@@ -105,7 +105,7 @@ object RootTools {
      * milliseconds instead of up to a minute; the timeout is only a floor, and a resetprop
      * without -w falls back to it.
      */
-    private const val WORKER_REV = "DUCKUSB_WORKER=7"
+    private const val WORKER_REV = "DUCKUSB_WORKER=8"
     private const val STOP_WORKER = "pkill -9 -f $BOOT_SCRIPT 2>/dev/null; true"
     private const val SPAWN_WORKER = "setsid sh $BOOT_SCRIPT now </dev/null >/dev/null 2>&1 &"
     private const val START_WORKER = "$STOP_WORKER; $SPAWN_WORKER"
@@ -138,8 +138,26 @@ object RootTools {
         W=0
         MI=3
         N=0
-        "¤RP" -h 2>&1 | grep -q -- "--wait" && W=1
+        # Read all of it: FinaSU's resetprop aborts when grep closes the pipe early.
+        case "¤("¤RP" -h 2>&1)" in *--wait*) W=1 ;; esac
+        starts() { S=¤(getprop sys.system_server.start_count); case "¤S" in ''|*[!0-9]*) S=0 ;; esac; echo "¤S"; }
+        uptime_s() { read -r U _ < /proc/uptime; echo "¤{U%%.*}"; }
+        system_id() { echo "¤(getprop init.svc_debug_pid.zygote) ¤(starts)"; }
+        SEEN=¤(system_id)
+        [ "¤(starts)" -gt 1 ] && SEEN=
+        UNTIL=0
         echo ¤¤ > $OWNER_FILE
+        # Returns the moment zygote restarts. The loop below can be seconds late for a fast phone.
+        watch_zygote() {
+            while Z=¤(getprop init.svc_debug_pid.zygote) && [ -n "¤Z" ]; do
+                "¤RP" -w init.svc_debug_pid.zygote "¤Z" >/dev/null 2>&1 || return 0
+                read -r OWNER < $OWNER_FILE 2>/dev/null
+                [ "¤OWNER" = "¤¤" ] || return 0
+                restore_mask
+                sleep 1
+            done
+        }
+        [ "¤W" = 1 ] && { watch_zygote & }
         while true; do
             read -r OWNER < $OWNER_FILE 2>/dev/null
             [ "¤OWNER" = "¤¤" ] || exit 0
@@ -150,6 +168,14 @@ object RootTools {
                 N=0
                 pkg_present || { restore_mask; rm -f $BOOT_SCRIPT $OWNER_FILE $PAUSE_FILE; exit 0; }
             fi
+            # A starting system_server turns USB debugging off when persist.sys.usb.config has no adb.
+            NOW=¤(system_id)
+            if [ "¤NOW" != "¤SEEN" ]; then
+                SEEN=¤NOW
+                UNTIL=¤((¤(uptime_s) + 60))
+                restore_mask
+            fi
+            [ "¤(uptime_s)" -lt "¤UNTIL" ] && { sleep 1; continue; }
             apply_mask
             if [ "¤W" = 1 ]; then
                 START=¤(date +%s)
@@ -193,10 +219,19 @@ object RootTools {
         }
     }
 
+    // A hook that is not live yet is no error: the worker starts masking after the reboot.
     fun applyNow(): Boolean = exec(
-        "content call --uri content://settings/global --method GET_global --arg ${CommonConfig.LIVE_KEY} 2>/dev/null | grep -q 'value=1' || exit 1\n" +
-            PropMask.APPLY_SCRIPT
+        "(\ncontent call --uri content://settings/global --method GET_global --arg ${CommonConfig.LIVE_KEY} 2>/dev/null | grep -q 'value=1' || exit 0\n" +
+            PropMask.APPLY_SCRIPT + "\n)"
     ).isSuccess
+
+    /** Real values until the hook is live, without the pause file that would outlast the reboot. */
+    fun stopMask() {
+        if (exec("[ -f $BOOT_SCRIPT ]").isSuccess) {
+            exec(STOP_WORKER)
+            restoreProp()
+        }
+    }
 
     /**
      * Only ever undoes our own change: the mask is memory-only, so the persisted value is
