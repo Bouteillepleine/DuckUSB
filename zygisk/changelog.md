@@ -1,3 +1,7 @@
+## 2.2.6
+- Fixes a crash at boot next to Vector or another module that hooks the same Android function (#19)
+- No more crash report at each boot on FinaSU
+
 ## 2.2.5
 - Fixes the Duck Detector JDWP contradiction (#17): init.svc.adbd stays real while adbd answers
 - Hide the adbd sockets works live, adbd gets its socket back when turned off
