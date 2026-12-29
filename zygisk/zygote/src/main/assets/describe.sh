@@ -10,6 +10,11 @@ flag() {
     grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG"
 }
 
+covered() {
+    flag frameworkAllApps && return 0
+    tr -d ' \t\r\n' < "$CONFIG" | grep -q '"targets":\["'
+}
+
 if [ -f "$MODDIR/disable_hooks" ]; then
     STATUS="⛔ Hooks disabled"
     WHY=$(head -n 1 "$MODDIR/disable_hooks" 2>/dev/null)
@@ -35,8 +40,8 @@ else
         DETAIL="Selected apps read USB debugging as off"
     fi
     flag hideNotif && DETAIL="$DETAIL · notification hidden"
-    flag spoofProps && DETAIL="$DETAIL · usb prop masked"
-    flag spoofProps && flag hideAdbSockets && DETAIL="$DETAIL · adbd sockets hidden"
+    covered && flag spoofProps && DETAIL="$DETAIL · usb prop masked"
+    covered && flag spoofProps && flag hideAdbSockets && DETAIL="$DETAIL · adbd sockets hidden"
 fi
 
 DESC="[$STATUS] $DETAIL. Checked $(date '+%d %b %H:%M')."

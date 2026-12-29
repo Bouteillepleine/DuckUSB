@@ -18,6 +18,17 @@ if [ -f "$FP_FILE" ] && [ "$(cat "$FP_FILE" 2>/dev/null)" != "$FP" ]; then
     log -t DuckUSB "build changed since the last boot, allowing ${LIMIT}s to finish"
 fi
 
+flag() {
+    CONFIG="$MODDIR/config.json"
+    [ -f "$CONFIG" ] || return 1
+    grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG"
+}
+
+# system_server reads these once when it starts, so a change only lands after a reboot. Reading
+# them live would mask the props while the settings still tell the truth.
+BOOT_HOOKS=0
+flag frameworkMode && flag hookSystemServer && [ ! -f "$MODDIR/disable_hooks" ] && BOOT_HOOKS=1
+
 i=0
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
     i=$((i + 1))
@@ -26,7 +37,7 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
         trip "system_server restarted $STARTS times before boot finished"
         setprop ctl.restart zygote
     fi
-    if [ "$i" -ge "$LIMIT" ]; then
+    if [ "$i" -ge "$LIMIT" ] && [ ! -f "$MODDIR/disable_hooks" ]; then
         trip "boot did not complete in ${LIMIT}s"
         setprop sys.powerctl reboot
         exit 0
@@ -66,21 +77,10 @@ find_resetprop() {
     return 1
 }
 
-flag() {
-    CONFIG="$MODDIR/config.json"
-    [ -f "$CONFIG" ] || return 1
-    grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG"
-}
-
 covered() {
     flag frameworkAllApps && return 0
     tr -d ' \t\r\n' < "$MODDIR/config.json" 2>/dev/null | grep -q '"targets":\["'
 }
-
-# system_server reads these once when it starts, so a change only lands after a reboot. Reading
-# them live would mask the props while the settings still tell the truth.
-BOOT_HOOKS=0
-flag frameworkMode && flag hookSystemServer && [ ! -f "$MODDIR/disable_hooks" ] && BOOT_HOOKS=1
 
 masking() {
     [ "$BOOT_HOOKS" = 1 ] || return 1
@@ -175,15 +175,16 @@ apply_mask() {
     return $rc
 }
 restore_mask() {
+    rc=0
     T=$(true_persist)
     C=$(getprop persist.sys.usb.config)
-    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n persist.sys.usb.config "$T" ;; esac
+    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n persist.sys.usb.config "$T" || rc=1 ;; esac
     T=$(getprop sys.usb.config)
     [ -z "$T" ] && T=mtp
     C=$(getprop sys.usb.state)
-    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n sys.usb.state "$T" ;; esac
-    [ "$(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && "$RP" -n init.svc.adbd running
-    true
+    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n sys.usb.state "$T" || rc=1 ;; esac
+    [ "$(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && { "$RP" -n init.svc.adbd running || rc=1; }
+    return $rc
 }
 
 # A zygote restart reruns this script on KernelSU and gives system_server a fresh adb manager,
@@ -226,11 +227,10 @@ while true; do
     [ "$OWNER" = "$$" ] || exit 0
     if ! masking; then
         release_holder
-        if [ -n "$WAS_MASKING" ]; then
-            restore_mask
+        if [ -n "$WAS_MASKING" ] && restore_mask; then
+            WAS_MASKING=
             log -t DuckUSB "masking stopped, real usb props restored"
         fi
-        WAS_MASKING=
         sleep "$IDLE_INTERVAL"
         continue
     fi

@@ -143,7 +143,8 @@ class MainActivity : AppCompatActivity() {
         background { pushConfig() }
     }
 
-    private fun pushConfig() {
+    /** One at a time, each with the values of now, so an older push can't land last. */
+    private fun pushConfig() = synchronized(DuckServiceClient) {
         DuckServiceClient.pushConfig(
             this,
             flag(Config.KEY_PAUSED, false),

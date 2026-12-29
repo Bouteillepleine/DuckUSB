@@ -194,18 +194,12 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
 
     override fun getRecords(): List<Bundle> {
         enforceCaller()
+        class Row(val uid: Int, val count: Int, val lastMs: Long, val keys: String)
         // Snapshot under the lock, then resolve names outside it.
-        val uids = IntArray(synchronized(lock) { records.size })
-        val counts = IntArray(uids.size)
-        val lasts = LongArray(uids.size)
-        val keys = arrayOfNulls<String>(uids.size)
-        synchronized(lock) {
-            for (i in 0 until records.size) {
-                uids[i] = records.keyAt(i)
+        val rows = synchronized(lock) {
+            (0 until records.size).map { i ->
                 val r = records.valueAt(i)
-                counts[i] = r.count
-                lasts[i] = r.lastMs
-                keys[i] = r.keys.sorted().joinToString(", ")
+                Row(records.keyAt(i), r.count, r.lastMs, r.keys.sorted().joinToString(", "))
             }
         }
 
@@ -213,8 +207,8 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
         val token = Binder.clearCallingIdentity()
         try {
             val pm = context.packageManager
-            return uids.indices.map { i ->
-                val pkg = runCatching { pm.getPackagesForUid(uids[i])?.firstOrNull() }.getOrNull()
+            return rows.map { row ->
+                val pkg = runCatching { pm.getPackagesForUid(row.uid)?.firstOrNull() }.getOrNull()
                 val label = pkg?.let {
                     runCatching {
                         pm.getApplicationLabel(
@@ -223,13 +217,13 @@ class DuckService(private val context: Context) : IDuckService.Stub() {
                     }.getOrNull()
                 }
                 Bundle().apply {
-                    putInt("uid", uids[i])
-                    putInt("userId", uids[i] / 100000)
+                    putInt("uid", row.uid)
+                    putInt("userId", row.uid / 100000)
                     putString("packageName", pkg ?: "unknown")
                     putString("label", label ?: pkg ?: "unknown")
-                    putString("keys", keys[i].orEmpty())
-                    putInt("count", counts[i])
-                    putLong("lastRealtimeMs", lasts[i])
+                    putString("keys", row.keys)
+                    putInt("count", row.count)
+                    putLong("lastRealtimeMs", row.lastMs)
                 }
             }
         } finally {

@@ -38,8 +38,10 @@ object Root {
         if (killed) {
             exec("touch ${Config.DISABLE_FILE}", "chmod 0644 ${Config.DISABLE_FILE}")
             relabel(Config.DISABLE_FILE)
+            // An update waiting for the reboot would otherwise start without the switch.
+            exec("[ -d ${Config.MODULE_UPDATE_DIR} ] && cp -af ${Config.DISABLE_FILE} ${Config.MODULE_UPDATE_DIR}/disable_hooks")
         } else {
-            exec("rm -f ${Config.DISABLE_FILE}")
+            exec("rm -f ${Config.DISABLE_FILE} ${Config.MODULE_UPDATE_DIR}/disable_hooks")
         }
     }
 
@@ -52,9 +54,8 @@ object Root {
     fun writeConfig(config: DuckConfig): Boolean {
         val json = config.toJson()
         val result = exec(
-            "mkdir -p ${Config.MODULE_DIR}",
-            "cat > ${Config.CONFIG_FILE}.tmp <<'DUCKUSB_EOF'\n$json\nDUCKUSB_EOF",
-            "chmod 0644 ${Config.CONFIG_FILE}.tmp",
+            "mkdir -p ${Config.MODULE_DIR} && cat > ${Config.CONFIG_FILE}.tmp <<'DUCKUSB_EOF' && " +
+                "chmod 0644 ${Config.CONFIG_FILE}.tmp\n$json\nDUCKUSB_EOF",
         )
         relabel("${Config.CONFIG_FILE}.tmp")
         val moved = result.isSuccess && exec("mv -f ${Config.CONFIG_FILE}.tmp ${Config.CONFIG_FILE}").isSuccess
