@@ -1,9 +1,13 @@
 diff --git a/source/Backend/UserMode/ExecMemory/code-patch-tool-posix.cc b/source/Backend/UserMode/ExecMemory/code-patch-tool-posix.cc
-index ccb948b..b36284a 100644
+index ccb948b..8b2488d 100644
 --- a/source/Backend/UserMode/ExecMemory/code-patch-tool-posix.cc
 +++ b/source/Backend/UserMode/ExecMemory/code-patch-tool-posix.cc
-@@ -14,9 +14,16 @@ PUBLIC MemoryOperationError DobbyCodePatch(void *address, uint8_t *buffer, uint3
-   uintptr_t patch_end_page = ALIGN_FLOOR((uintptr_t)address + buffer_size, page_size);
+@@ -11,12 +11,19 @@ PUBLIC MemoryOperationError DobbyCodePatch(void *address, uint8_t *buffer, uint3
+ #if defined(__ANDROID__) || defined(__linux__)
+   int page_size = (int)sysconf(_SC_PAGESIZE);
+   uintptr_t patch_page = ALIGN_FLOOR(address, page_size);
+-  uintptr_t patch_end_page = ALIGN_FLOOR((uintptr_t)address + buffer_size, page_size);
++  uintptr_t patch_end_page = ALIGN_FLOOR((uintptr_t)address + buffer_size - 1, page_size);
  
    // change page permission as rwx
 -  mprotect((void *)patch_page, page_size, PROT_READ | PROT_WRITE | PROT_EXEC);
@@ -21,3 +25,65 @@ index ccb948b..b36284a 100644
    }
  
    // patch buffer
+diff --git a/source/InterceptRouting/InterceptRouting.cpp b/source/InterceptRouting/InterceptRouting.cpp
+index b2e7b6d..15762f1 100644
+--- a/source/InterceptRouting/InterceptRouting.cpp
++++ b/source/InterceptRouting/InterceptRouting.cpp
+@@ -68,19 +68,20 @@ bool InterceptRouting::GenerateTrampolineBuffer(addr_t src, addr_t dst) {
+ }
+ 
+ // active routing, patch origin instructions as trampoline
+-void InterceptRouting::Active() {
++bool InterceptRouting::Active() {
+   MemoryOperationError err;
+   err = DobbyCodePatch((void *)entry_->patched_addr, trampoline_buffer_->GetBuffer(),
+                        trampoline_buffer_->GetBufferSize());
+   if (err != kMemoryOperationSuccess) {
+     ERROR_LOG("[intercept routing] active failed");
+-    return;
++    return false;
+   }
+   DLOG(0, "[intercept routing] active");
++  return true;
+ }
+ 
+-void InterceptRouting::Commit() {
+-  this->Active();
++bool InterceptRouting::Commit() {
++  return this->Active();
+ }
+ 
+ #if 0
+diff --git a/source/InterceptRouting/InterceptRouting.h b/source/InterceptRouting/InterceptRouting.h
+index e21ca32..2ddaaae 100644
+--- a/source/InterceptRouting/InterceptRouting.h
++++ b/source/InterceptRouting/InterceptRouting.h
+@@ -22,9 +22,9 @@ public:
+ 
+   virtual void Prepare();
+ 
+-  virtual void Active();
++  virtual bool Active();
+ 
+-  void Commit();
++  bool Commit();
+ 
+   InterceptEntry *GetInterceptEntry();
+ 
+diff --git a/source/InterceptRouting/Routing/FunctionInlineHook/FunctionInlineHook.cc b/source/InterceptRouting/Routing/FunctionInlineHook/FunctionInlineHook.cc
+index e85fb92..b662cd0 100644
+--- a/source/InterceptRouting/Routing/FunctionInlineHook/FunctionInlineHook.cc
++++ b/source/InterceptRouting/Routing/FunctionInlineHook/FunctionInlineHook.cc
+@@ -43,7 +43,11 @@ PUBLIC int DobbyHook(void *address, dobby_dummy_func_t replace_func, dobby_dummy
+     *origin_func = (dobby_dummy_func_t)entry->relocated_addr;
+   }
+ 
+-  routing->Commit();
++  if (!routing->Commit()) {
++    if (origin_func)
++      *origin_func = nullptr;
++    return RS_FAILED;
++  }
+ 
+   Interceptor::SharedInstance()->add(entry);
+ 
