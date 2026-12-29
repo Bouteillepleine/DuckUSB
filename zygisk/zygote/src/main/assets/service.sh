@@ -176,7 +176,8 @@ if flag hideAdbSockets && pidof adbd >/dev/null 2>&1 && [ ! -S /dev/socket/adbd 
 fi
 
 WAIT=0
-"$RP" -h 2>&1 | grep -q -- "--wait" && WAIT=1
+# Read all of it: FinaSU's resetprop aborts when grep closes the pipe early.
+case "$("$RP" -h 2>&1)" in *--wait*) WAIT=1 ;; esac
 
 # -n is load-bearing. Going through property_service would fire init's
 # "on property:init.svc.adbd=stopped" rule, which clears sys.usb.ffs.ready and takes the USB
