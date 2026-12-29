@@ -116,7 +116,7 @@ class ScopeActivity : AppCompatActivity() {
     private fun load() {
         val pm = packageManager
         val own = packageName
-        Thread {
+        Root.writer.execute {
             val read = runCatching { Root.readConfig() }.getOrNull()
             val targets = read?.targets.orEmpty()
             val entries = ArrayList<Entry>()
@@ -157,7 +157,7 @@ class ScopeActivity : AppCompatActivity() {
                 loaded = true
                 filter(search.text?.toString().orEmpty())
             }
-        }.apply { isDaemon = true }.start()
+        }
     }
 
     private fun filter(query: String) {

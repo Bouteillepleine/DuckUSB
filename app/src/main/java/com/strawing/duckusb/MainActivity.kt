@@ -98,11 +98,13 @@ class MainActivity : AppCompatActivity() {
             val truth = DuckServiceClient.get(this)?.let {
                 runCatching { it.getTrueSettings(SETTING_KEYS.toTypedArray()) }.getOrNull()
             }
-            if (state != null && (state.getBoolean("paused") != flag(Config.KEY_PAUSED, false) ||
+            if (usingRemotePrefs && state != null && (state.getBoolean("paused") != flag(Config.KEY_PAUSED, false) ||
                     state.getBoolean("spoofSettings") != flag(Config.KEY_SPOOF, true))
             ) pushConfig()
             if (usingRemotePrefs) {
-                RootTools.queue.submit { RootTools.setPropPaused(propsPaused() || state == null) }.get()
+                RootTools.queue.submit {
+                    if (state == null) RootTools.stopMask() else RootTools.setPropPaused(propsPaused())
+                }.get()
             }
             val snapshot = RootTools.snapshot(SETTING_KEYS, PROP_KEYS)
             runOnUiThread {
@@ -537,7 +539,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appVersionCode(): Long = try {
-        packageManager.getPackageInfo(packageName, 0).longVersionCode
+        androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
     } catch (_: Throwable) {
         0L
     }

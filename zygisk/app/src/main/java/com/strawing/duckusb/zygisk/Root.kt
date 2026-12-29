@@ -46,9 +46,7 @@ object Root {
     fun readConfig(): DuckConfig? {
         val result = exec("cat ${Config.CONFIG_FILE}")
         if (!result.isSuccess) return null
-        val text = result.out.joinToString("\n")
-        if (text.isBlank()) return null
-        return DuckConfig.parse(text)
+        return DuckConfig.parseOrNull(result.out.joinToString("\n"))
     }
 
     fun writeConfig(config: DuckConfig): Boolean {
@@ -202,7 +200,7 @@ object Root {
             }
         }
 
-        val config = configText.toString().takeIf { it.isNotBlank() }?.let { DuckConfig.parse(it) }
+        val config = DuckConfig.parseOrNull(configText.toString())
         return Snapshot(
             rootAvailable = rooted,
             moduleInstalled = installed,

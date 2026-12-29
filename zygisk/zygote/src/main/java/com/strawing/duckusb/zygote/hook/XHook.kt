@@ -5,6 +5,7 @@ import java.lang.reflect.Executable
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.concurrent.locks.LockSupport
 
 class Frame(
     val member: Executable,
@@ -43,7 +44,7 @@ class Frame(
         get() = (0 until argCount).map { arg(it) }
 
     fun proceed(): Any? {
-        val backup = hooker.backup ?: throw IllegalStateException("no backup for ${member.name}")
+        val backup = hooker.awaitBackup() ?: throw IllegalStateException("no backup for ${member.name}")
         val params = if (static) raw else raw.copyOfRange(1, raw.size)
         proceeded = true
         try {
@@ -62,6 +63,14 @@ class Hooker(private val member: Executable, private val body: (Frame) -> Unit) 
     @Volatile
     @JvmField
     var backup: Method? = null
+
+    /** A hook is live a moment before the engine hands the original method back. */
+    fun awaitBackup(): Method? {
+        backup?.let { return it }
+        val end = System.nanoTime() + 5_000_000_000L
+        while (backup == null && System.nanoTime() < end) LockSupport.parkNanos(50_000L)
+        return backup
+    }
 
     fun callback(args: Array<Any?>): Any? {
         val frame = Frame(member, this, args)

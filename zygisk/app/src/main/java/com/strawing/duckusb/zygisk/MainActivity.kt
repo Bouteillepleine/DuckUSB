@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private fun reload() {
         live = runCatching { System.getProperty(Config.LIVE_PROPERTY) != null }.getOrDefault(false)
         render()
+        val rev = editRev
         queued {
             val snapshot = Root.snapshot(Config.SPOOF_KEYS.toList(), PROP_KEYS)
             val state = ServiceClient.state(this)
@@ -85,7 +86,8 @@ class MainActivity : AppCompatActivity() {
                 rootAvailable = snapshot.rootAvailable
                 moduleInstalled = snapshot.moduleInstalled
                 hooksKilled = snapshot.hooksKilled
-                snapshot.config?.let {
+                // A switch changed since this read started is newer than what it read.
+                snapshot.config?.takeIf { rev == editRev }?.let {
                     config = it
                     confirmed = it.copy(targets = LinkedHashSet(it.targets))
                     configLoaded = true
@@ -490,6 +492,9 @@ class MainActivity : AppCompatActivity() {
         }))
         if (!config.frameworkAllApps) {
             col.addView(ui.linkRow("Choose apps") {
+                // The list may change there: nothing is saved from here until it is read again.
+                configLoaded = false
+                editRev++
                 startActivity(Intent(this@MainActivity, ScopeActivity::class.java))
             })
         }
