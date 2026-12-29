@@ -1,0 +1,6 @@
+{
+  "version": "2.2.6",
+  "versionCode": 42,
+  "zipUrl": "https://github.com/Bouteillepleine/DuckUSB/releases/download/zygisk-v2.2.6/DuckUSB-Zygisk-2.2.6-release.zip",
+  "changelog": "https://raw.githubusercontent.com/Bouteillepleine/DuckUSB/master/zygisk/changelog.md"
+}
