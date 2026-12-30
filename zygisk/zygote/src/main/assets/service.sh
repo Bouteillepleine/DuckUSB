@@ -106,8 +106,6 @@ hide_adbd_node() {
 
 holder_running() { pidof duckusb-jdwp >/dev/null 2>&1; }
 
-# adbd binds @jdwp-control once, when it starts, and never retries. The holder keeps trying to
-# bind it, so restarting adbd once hands the name to the holder before the new adbd reaches it.
 ADBD_KICKED=0
 HELD_FILE="$MODDIR/jdwp_held"
 holder_running && touch "$HELD_FILE"
@@ -119,7 +117,7 @@ ensure_holder() {
         sleep 1
         log -t DuckUSB "jdwp holder started"
     fi
-    touch "$HELD_FILE"
+    [ -f "$HELD_FILE" ] || touch "$HELD_FILE"
     if jdwp_live && [ "$ADBD_KICKED" -lt 3 ]; then
         ADBD_KICKED=$((ADBD_KICKED + 1))
         P=$(pidof adbd)
