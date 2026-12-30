@@ -111,14 +111,8 @@ class MainActivity : AppCompatActivity() {
                 }.get()
             }
             val snapshot = RootTools.snapshot(SETTING_KEYS, PROP_KEYS)
-            if (usingRemotePrefs && snapshot.rootAvailable) {
-                val wanted = flag(Config.KEY_MASK_USB_PROP, false)
-                if (wanted != snapshot.propMaskInstalled) {
-                    RootTools.queue.submit {
-                        RootTools.setPropMask(wanted)
-                        if (wanted) RootTools.setPropPaused(propsPaused()) else RootTools.restoreProp()
-                    }.get()
-                }
+            if (snapshot.rootAvailable && flag(Config.KEY_MASK_USB_PROP, false) != snapshot.propMaskInstalled) {
+                prefs.edit()?.putBoolean(Config.KEY_MASK_USB_PROP, snapshot.propMaskInstalled)?.apply()
             }
             runOnUiThread {
                 serviceSettings = truth?.let { bundle ->
@@ -209,7 +203,7 @@ class MainActivity : AppCompatActivity() {
         flag(Config.KEY_PAUSED, false) || !flag(Config.KEY_SPOOF, true)
 
     private fun syncPropPause() {
-        if (!flag(Config.KEY_MASK_USB_PROP, false)) return
+        if (!propMaskInstalled) return
         serialized {
             if (!RootTools.setPropPaused(propsPaused())) runOnUiThread {
                 Toast.makeText(this, "Root didn't answer, so the USB props weren't changed.", Toast.LENGTH_LONG).show()
@@ -332,7 +326,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.tag, "Mask the USB config property",
             "persist.sys.usb.config and sys.usb.state drop adb from their function list, in the property area itself so every read route agrees. init.svc.adbd stays running, because adbd's debugger socket still answers and a stopped adbd that answers is a contradiction detectors flag. Follows Pause and the USB debugging spoof; turning it off puts the real values back. Needs root." +
                 if (rootAvailable) "" else " Root isn't answering, so the props can't be checked right now.",
-            flag(Config.KEY_MASK_USB_PROP, false),
+            if (rootAvailable) propMaskInstalled else flag(Config.KEY_MASK_USB_PROP, false),
         ) { wanted ->
             propMaskInstalled = wanted
             setFlag(Config.KEY_MASK_USB_PROP, wanted)
