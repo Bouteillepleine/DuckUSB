@@ -11,21 +11,33 @@ trip() {
     log -t DuckUSB "$1, hooks disabled"
 }
 
+starts() { S=$(getprop sys.system_server.start_count); case "$S" in ''|*[!0-9]*) S=0 ;; esac; echo "$S"; }
+
 if [ -f "$FP_FILE" ] && [ "$(cat "$FP_FILE" 2>/dev/null)" != "$FP" ]; then
     LIMIT=900
     log -t DuckUSB "build changed since the last boot, allowing ${LIMIT}s to finish"
 fi
 
+flag() {
+    CONFIG="$MODDIR/config.json"
+    [ -f "$CONFIG" ] || return 1
+    grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG"
+}
+
+# system_server reads these once when it starts, so a change only lands after a reboot. Reading
+# them live would mask the props while the settings still tell the truth.
+BOOT_HOOKS=0
+flag frameworkMode && flag hookSystemServer && [ ! -f "$MODDIR/disable_hooks" ] && BOOT_HOOKS=1
+
 i=0
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
     i=$((i + 1))
-    STARTS=$(getprop sys.system_server.start_count)
-    case "$STARTS" in ''|*[!0-9]*) STARTS=0 ;; esac
+    STARTS=$(starts)
     if [ "$STARTS" -ge 3 ] && [ ! -f "$MODDIR/disable_hooks" ]; then
         trip "system_server restarted $STARTS times before boot finished"
         setprop ctl.restart zygote
     fi
-    if [ "$i" -ge "$LIMIT" ]; then
+    if [ "$i" -ge "$LIMIT" ] && [ ! -f "$MODDIR/disable_hooks" ]; then
         trip "boot did not complete in ${LIMIT}s"
         setprop sys.powerctl reboot
         exit 0
@@ -33,6 +45,7 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
     sleep 1
 done
 
+BASE=$(starts)
 sleep 10
 rm -f "$MODDIR/boot_attempts"
 echo "$FP" > "$FP_FILE"
@@ -40,6 +53,21 @@ chmod 0644 "$FP_FILE"
 log -t DuckUSB "boot completed, attempt counter cleared"
 
 sh "$MODDIR/describe.sh" 2>/dev/null
+
+# The hooks go in 8 s after boot_completed, so a crash they cause shows up only now.
+(
+    n=0
+    while [ "$n" -lt 150 ]; do
+        sleep 2
+        n=$((n + 1))
+        [ -f "$MODDIR/disable_hooks" ] && exit 0
+        [ "$(starts)" -ge $((BASE + 3)) ] || continue
+        trip "system_server restarted 3 times after boot"
+        sh "$MODDIR/describe.sh" 2>/dev/null
+        setprop ctl.restart zygote
+        exit 0
+    done
+) &
 
 find_resetprop() {
     for candidate in /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop /data/adb/magisk/resetprop; do
@@ -49,21 +77,10 @@ find_resetprop() {
     return 1
 }
 
-flag() {
-    CONFIG="$MODDIR/config.json"
-    [ -f "$CONFIG" ] || return 1
-    grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG"
-}
-
 covered() {
     flag frameworkAllApps && return 0
     tr -d ' \t\r\n' < "$MODDIR/config.json" 2>/dev/null | grep -q '"targets":\["'
 }
-
-# system_server reads these once when it starts, so a change only lands after a reboot. Reading
-# them live would mask the props while the settings still tell the truth.
-BOOT_HOOKS=0
-flag frameworkMode && flag hookSystemServer && [ ! -f "$MODDIR/disable_hooks" ] && BOOT_HOOKS=1
 
 masking() {
     [ "$BOOT_HOOKS" = 1 ] || return 1
@@ -158,15 +175,16 @@ apply_mask() {
     return $rc
 }
 restore_mask() {
+    rc=0
     T=$(true_persist)
     C=$(getprop persist.sys.usb.config)
-    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n persist.sys.usb.config "$T" ;; esac
+    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n persist.sys.usb.config "$T" || rc=1 ;; esac
     T=$(getprop sys.usb.config)
     [ -z "$T" ] && T=mtp
     C=$(getprop sys.usb.state)
-    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n sys.usb.state "$T" ;; esac
-    [ "$(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && "$RP" -n init.svc.adbd running
-    true
+    [ "$C" != "$T" ] && case "$C" in "$(noadb "$T")"|mtp) "$RP" -n sys.usb.state "$T" || rc=1 ;; esac
+    [ "$(getprop init.svc.adbd)" = stopped ] && pidof adbd >/dev/null 2>&1 && { "$RP" -n init.svc.adbd running || rc=1; }
+    return $rc
 }
 
 # A zygote restart reruns this script on KernelSU and gives system_server a fresh adb manager,
@@ -176,7 +194,8 @@ if flag hideAdbSockets && pidof adbd >/dev/null 2>&1 && [ ! -S /dev/socket/adbd 
 fi
 
 WAIT=0
-"$RP" -h 2>&1 | grep -q -- "--wait" && WAIT=1
+# Read all of it: FinaSU's resetprop aborts when grep closes the pipe early.
+case "$("$RP" -h 2>&1)" in *--wait*) WAIT=1 ;; esac
 
 # -n is load-bearing. Going through property_service would fire init's
 # "on property:init.svc.adbd=stopped" rule, which clears sys.usb.ffs.ready and takes the USB
@@ -184,21 +203,52 @@ WAIT=0
 OWNER_FILE="$MODDIR/worker.pid"
 echo $$ > "$OWNER_FILE"
 
+uptime_s() { read -r U _ < /proc/uptime; echo "${U%%.*}"; }
+# Zygote restarts together with system_server. Its pid is one read, this runs every 3 s.
+system_id() { getprop init.svc_debug_pid.zygote | grep . || starts; }
+SEEN=$(system_id)
+[ "$(starts)" -gt 1 ] && SEEN=
+REAL_UNTIL=0
+
+# Returns the moment zygote restarts. The loop below can be seconds late for a fast phone.
+watch_zygote() {
+    while Z=$(getprop init.svc_debug_pid.zygote) && [ -n "$Z" ]; do
+        "$RP" -w init.svc_debug_pid.zygote "$Z" >/dev/null 2>&1 || return 0
+        read -r OWNER < "$OWNER_FILE" 2>/dev/null
+        [ "$OWNER" = "$$" ] || return 0
+        restore_mask
+        sleep 1
+    done
+}
+[ "$WAIT" = 1 ] && { watch_zygote & }
+
 WAS_MASKING=
 while true; do
     read -r OWNER < "$OWNER_FILE" 2>/dev/null
     [ "$OWNER" = "$$" ] || exit 0
     if ! masking; then
         release_holder
-        if [ -n "$WAS_MASKING" ]; then
-            restore_mask
+        if [ -n "$WAS_MASKING" ] && restore_mask; then
+            WAS_MASKING=
             log -t DuckUSB "masking stopped, real usb props restored"
         fi
-        WAS_MASKING=
         sleep "$IDLE_INTERVAL"
         continue
     fi
     WAS_MASKING=1
+    # A starting system_server turns USB debugging off when persist.sys.usb.config has no adb.
+    NOW=$(getprop init.svc_debug_pid.zygote)
+    [ -n "$NOW" ] || NOW=$(starts)
+    if [ "$NOW" != "$SEEN" ]; then
+        SEEN=$NOW
+        REAL_UNTIL=$(($(uptime_s) + 60))
+        restore_mask
+        log -t DuckUSB "system restarted, real usb props for 60 s"
+    fi
+    if [ "$REAL_UNTIL" -gt 0 ]; then
+        [ "$(uptime_s)" -lt "$REAL_UNTIL" ] && { sleep 1; continue; }
+        REAL_UNTIL=0
+    fi
     if flag hideAdbSockets; then
         ensure_holder
         hide_adbd_node

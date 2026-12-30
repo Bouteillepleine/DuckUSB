@@ -32,13 +32,15 @@ One hook in `system_server` on the settings provider's `call` and `query`, rewri
 ## Build
 
 ```
-git submodule update --init --recursive
+git submodule update --init
+git -C zygisk/external/LSPlant submodule update --init lsplant/src/main/jni/external/dex_builder
+git -C zygisk/external/LSPlant/lsplant/src/main/jni/external/dex_builder submodule update --init external/parallel_hashmap
 ./gradlew :app:assembleRelease            # Xposed APK
 ./gradlew :zygisk:zygote:assembleRelease  # Zygisk module zip
 ./gradlew :zygisk:app:assembleRelease     # Zygisk manager APK
 ```
 
-JDK 21; Zygisk needs NDK 29 and CMake 3.31.6. Unsigned without signing material.
+JDK 21; Zygisk needs NDK 29, CMake 3.31.6 and the `patch` tool. Unsigned without signing material. `gradle.properties` names a local JDK, set your own with `-Dorg.gradle.java.home=PATH`.
 
 ## Releases
 

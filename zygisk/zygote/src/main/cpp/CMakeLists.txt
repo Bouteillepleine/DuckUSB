@@ -15,7 +15,22 @@ set(BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
 set(BUILD_TEST OFF CACHE BOOL "" FORCE)
 set(DOBBY_DEBUG OFF CACHE BOOL "" FORCE)
 set(Plugin.SymbolResolver ON CACHE BOOL "" FORCE)
-add_subdirectory(${REPO_ROOT}/external/Dobby dobby)
+
+# Dobby with our patches on a copy, so the submodule stays clean.
+set(DOBBY_SRC ${CMAKE_BINARY_DIR}/dobby-src)
+file(GLOB DOBBY_PATCHES CONFIGURE_DEPENDS ${REPO_ROOT}/../patches/dobby-*.patch)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${DOBBY_PATCHES})
+if (NOT DOBBY_PATCHES)
+    message(FATAL_ERROR "no Dobby patches found")
+endif ()
+find_program(PATCH_TOOL patch REQUIRED)
+file(REMOVE_RECURSE ${DOBBY_SRC})
+file(COPY ${REPO_ROOT}/external/Dobby/ DESTINATION ${DOBBY_SRC} PATTERN .git EXCLUDE)
+foreach (p ${DOBBY_PATCHES})
+    execute_process(COMMAND ${PATCH_TOOL} -p1 --fuzz=0 --batch --forward -i ${p}
+            WORKING_DIRECTORY ${DOBBY_SRC} COMMAND_ERROR_IS_FATAL ANY)
+endforeach ()
+add_subdirectory(${DOBBY_SRC} dobby)
 
 set(XZ_DIR ${REPO_ROOT}/external/xz-embedded)
 add_library(xz STATIC

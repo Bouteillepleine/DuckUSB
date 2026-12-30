@@ -86,6 +86,14 @@ object FrameworkPart {
         refreshClients()
     }
 
+    /** After a restart of the system boot_completed is still 1, so the provider can be missing. */
+    fun awaitProvider() {
+        repeat(60) {
+            if (runCatching { localProvider() }.getOrNull() != null) return
+            Thread.sleep(1000)
+        }
+    }
+
     fun refreshClients() {
         val bumped = SettingsGeneration.bump(provider)
         Logx.i("settings caches of running apps ${if (bumped) "invalidated" else "could not be invalidated"}")
@@ -278,19 +286,29 @@ object FrameworkPart {
             querySeen = true
             Logx.i("framework query hook live")
         }
+        val uid = callingUid()
+        val named = uid != null && coversQuery(uid) && !CallerCheck.fromSystem(f.thisObject) && addName(f)
         f.proceed()
-        val uid = callingUid() ?: return
-        if (CallerCheck.fromSystem(f.thisObject)) return
-        runCatching { spoofQuery(uid, f.args, f.result)?.let { f.result = it } }
+        if (uid == null || CallerCheck.fromSystem(f.thisObject)) return
+        runCatching { spoofQuery(uid, f.args, f.result, named)?.let { f.result = it } }
             .onFailure { Logx.e("framework query spoof failed", it) }
         SpoofRegistry.apply(SpoofRegistry.QUERY, uid, f.args, f.result)?.let { f.result = it }
     }
 
-    fun spoofQuery(uid: Int, args: List<Any?>, result: Any?): Any? {
-        if (!spoofing() || !ModuleConfig.config.coverQueryPath) return null
-        if (!isTarget(uid)) return null
+    private fun coversQuery(uid: Int): Boolean =
+        spoofing() && ModuleConfig.config.coverQueryPath && isTarget(uid)
+
+    private fun addName(f: Frame): Boolean = runCatching {
+        val columns = CursorSpoof.withName(f.args) ?: return false
+        f.setArg(CursorSpoof.projectionAt(f.args), columns)
+        true
+    }.getOrDefault(false)
+
+    fun spoofQuery(uid: Int, args: List<Any?>, result: Any?, named: Boolean = false): Any? {
+        if (!named && !coversQuery(uid)) return null
         val cursor = result as? Cursor ?: return null
-        val replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(args), context?.contentResolver) ?: return null
+        val replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(args), context?.contentResolver, named)
+            ?: return null
         service?.note(uid, "query")
         Logx.v { "framework spoofed a cursor for uid $uid" }
         return replaced
