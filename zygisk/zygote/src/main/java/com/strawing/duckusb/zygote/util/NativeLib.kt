@@ -8,10 +8,7 @@ object NativeLib {
     private var loaded = false
 
     private fun abiFolder(): String =
-        when (System.getProperty("os.arch")) {
-            "aarch64", "arm64", "armv8", "armv8l" -> "arm64-v8a"
-            else -> "armeabi-v7a"
-        }
+        if (android.os.Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
 
     fun load(moduleDir: String?): Boolean {
         if (loaded) return true

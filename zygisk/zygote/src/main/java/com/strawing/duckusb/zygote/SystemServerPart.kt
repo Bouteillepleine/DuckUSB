@@ -40,7 +40,9 @@ object SystemServerPart {
             Logx.i("nothing enabled for system_server")
             return
         }
-        thread(name = "duckusb-server", isDaemon = true) { armAfterBoot() }
+        thread(name = "duckusb-server", isDaemon = true) {
+            runCatching { armAfterBoot() }.onFailure { Logx.e("arming failed", it) }
+        }
     }
 
     private fun armAfterBoot() {
@@ -49,14 +51,14 @@ object SystemServerPart {
             return
         }
         Thread.sleep(SETTLE_MS)
+        if (ModuleConfig.config.frameworkMode) FrameworkPart.awaitProvider()
         val count = InitLock.serialized {
             if (ModuleConfig.config.frameworkMode) {
                 runCatching { FrameworkPart.arm() }
                     .onFailure { Logx.e("framework mode failed to arm", it) }
-                if (ModuleConfig.config.spoofProps) {
-                    runCatching { UsbStatePart.arm(systemServerClassLoader()) }
-                        .onFailure { Logx.e("usb state mask failed to arm", it) }
-                }
+                // Always armed: the property switch works live, and the hooks check it themselves.
+                runCatching { UsbStatePart.arm(systemServerClassLoader()) }
+                    .onFailure { Logx.e("usb state mask failed to arm", it) }
             }
             if (!ModuleConfig.config.hideNotif) return@serialized -1
             val nms = XHook.findClass(NMS_CLASS, systemServerClassLoader()) ?: run {
@@ -72,7 +74,7 @@ object SystemServerPart {
             Logx.i("notification suppressor armed: $armed methods, strings=$adbStrings")
             armed
         }
-        if (count > 0) sweepAlreadyPosted()
+        if (count > 0 && !ModuleConfig.config.paused) sweepAlreadyPosted()
     }
 
     private fun sweepAlreadyPosted() {
@@ -232,9 +234,11 @@ object SystemServerPart {
             .getDeclaredMethod("getOrCreateSystemServerClassLoader")
             .apply { isAccessible = true }
             .invoke(null) as? ClassLoader
-    } catch (t: Throwable) {
-        Logx.e("system server class loader unavailable", t)
-        null
+    } catch (_: Throwable) {
+        // Not there before Android 12. The notification service comes from the same loader.
+        notificationService()?.javaClass?.classLoader.also {
+            if (it == null) Logx.e("system server class loader unavailable")
+        }
     }
 
     private fun onEnqueue(f: Frame) {
@@ -258,12 +262,14 @@ object SystemServerPart {
         if (swallow) {
             blocked++
             FrameworkPart.service?.let { it.notifBlocked = it.notifBlocked + 1 }
-            Logx.i("swallowed the adb notification")
+            val id = f.arg(f.args.indexOfFirst { it is Notification } - 1)
+            Logx.i("swallowed the adb notification (id=$id)")
             return
         }
         f.proceed()
     }
 
+    // Not by id: OxygenOS posts its own with 10004 instead of Android's 26 and 62.
     private fun isAdbNotification(n: Notification): Boolean {
         try {
             if (n.channelId in Config.ADB_CHANNELS) return true

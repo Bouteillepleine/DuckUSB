@@ -64,8 +64,11 @@ data class DuckConfig(
         private const val KEY_FRAMEWORK_ALL_APPS = "frameworkAllApps"
         private const val KEY_TARGETS = "targets"
 
-        fun parse(text: String?): DuckConfig {
-            if (text.isNullOrBlank()) return DuckConfig()
+        fun parse(text: String?): DuckConfig = parseOrNull(text) ?: DuckConfig()
+
+        /** Null when there is nothing to read or it is not valid, so nobody saves defaults over it. */
+        fun parseOrNull(text: String?): DuckConfig? {
+            if (text.isNullOrBlank()) return null
             return try {
                 val o = JSONObject(text)
                 val targets = LinkedHashSet<String>()
@@ -89,7 +92,7 @@ data class DuckConfig(
                     targets = targets,
                 ).also { it.raw = text }
             } catch (_: Throwable) {
-                DuckConfig()
+                null
             }
         }
     }

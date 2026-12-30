@@ -300,14 +300,22 @@ class DuckUSBModule : XposedModule() {
      */
     private val frameworkQueryHooker = XposedInterface.Hooker { chain ->
         val uid = try { Binder.getCallingUid() } catch (_: Throwable) { null }
-        val result = chain.proceed()
+        val covered = try {
+            uid != null && coverQueryOn() && spoofingForCaller(uid) && !CallerCheck.fromSystem(chain.thisObject)
+        } catch (_: Throwable) { false }
+        val columns = try { if (covered) CursorSpoof.withName(chain.args) else null } catch (_: Throwable) { null }
+        val result = if (columns == null) chain.proceed() else {
+            val args = chain.args.toTypedArray()
+            args[CursorSpoof.projectionAt(chain.args)] = columns
+            chain.proceed(args)
+        }
         var replaced: Any? = null
         try {
-            if (uid != null && coverQueryOn() && spoofingForCaller(uid) && !CallerCheck.fromSystem(chain.thisObject)) {
+            if (uid != null && covered) {
                 val cursor = result as? Cursor
                 if (cursor != null) {
                     val resolver = (chain.thisObject as? android.content.ContentProvider)?.context?.contentResolver
-                    replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(chain.args), resolver)
+                    replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(chain.args), resolver, columns != null)
                     if (replaced != null) service?.note(uid, "query")
                 }
             }
