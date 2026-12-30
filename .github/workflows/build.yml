@@ -57,6 +57,7 @@ jobs:
 
       - name: Decode signing keystore
         # Never in the repo. A fork without the secrets still builds, just unsigned.
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch')
         env:
           KEYSTORE_B64: ${{ secrets.DUCKUSB_KEYSTORE_BASE64 }}
           LEGACY_KEYSTORE_B64: ${{ secrets.DUCKUSB_LEGACY_KEYSTORE_BASE64 }}
@@ -81,10 +82,6 @@ jobs:
           fi
 
       - name: Build
-        env:
-          DUCKUSB_STORE_PASSWORD: ${{ secrets.DUCKUSB_STORE_PASSWORD }}
-          DUCKUSB_KEY_ALIAS: ${{ secrets.DUCKUSB_KEY_ALIAS }}
-          DUCKUSB_KEY_PASSWORD: ${{ secrets.DUCKUSB_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleRelease :zygisk:app:assembleRelease \
@@ -104,9 +101,22 @@ jobs:
           DUCKUSB_LEGACY_KEY_ALIAS: ${{ secrets.DUCKUSB_LEGACY_KEY_ALIAS }}
           DUCKUSB_LEGACY_KEY_PASSWORD: ${{ secrets.DUCKUSB_LEGACY_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          for d in app/build/outputs/apk/release zygisk/app/build/outputs/apk/release; do
+            [ -f "$d/app-release-unsigned.apk" ] && mv -f "$d/app-release-unsigned.apk" "$d/app-release.apk"
+          done
           chmod +x sign.sh
           ./sign.sh app/build/outputs/apk/release/app-release.apk \
                     zygisk/app/build/outputs/apk/release/app-release.apk
+          PIN=$(sed -n 's/.*MANAGER_CERT_SHA256 = "\([0-9a-f]*\)".*/\1/p' common/src/main/java/com/strawing/duckusb/common/Config.kt)
+          [ ${#PIN} = 64 ] || { echo "cannot read MANAGER_CERT_SHA256"; exit 1; }
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          for APK in app/build/outputs/apk/release/app-release.apk zygisk/app/build/outputs/apk/release/app-release.apk; do
+            GOT=$("$APKSIGNER" verify --min-sdk-version 28 --print-certs "$APK" | grep -v 'in lineage' \
+              | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+            [ "$GOT" = "$PIN" ] && echo "  ok: $APK is signed by the pinned key" \
+              || { echo "  $APK signer $GOT is not the pinned $PIN; the system_server bridge would refuse it"; exit 1; }
+          done
 
       - name: Bundle the signed manager into the Zygisk zip
         if: env.DUCKUSB_STORE_FILE != '' && env.DUCKUSB_LEGACY_STORE_FILE != ''
@@ -175,11 +185,17 @@ jobs:
             && echo "  ok: module id" || { echo "  bad module id"; exit 1; }
           CODE=$(unzip -p "$ZIP" module.prop | sed -n 's/^versionCode=//p' | tr -d '\r')
           NAME=$(unzip -p "$ZIP" module.prop | sed -n 's/^version=//p' | tr -d '\r')
-          [ "$(jq -r .versionCode zygisk/update.json)" = "$CODE" ] \
-            && [ "$(jq -r .version zygisk/update.json)" = "$NAME" ] \
-            && jq -r .zipUrl zygisk/update.json | grep -qF "/zygisk-v$NAME/DuckUSB-Zygisk-$NAME-release.zip" \
-            && echo "  ok: zygisk/update.json matches $NAME ($CODE)" \
-            || { echo "  zygisk/update.json does not match $NAME ($CODE)"; exit 1; }
+          UCODE=$(jq -r .versionCode zygisk/update.json)
+          if [ "$UCODE" = "$CODE" ]; then
+            [ "$(jq -r .version zygisk/update.json)" = "$NAME" ] \
+              && jq -r .zipUrl zygisk/update.json | grep -qF "/zygisk-v$NAME/DuckUSB-Zygisk-$NAME-release.zip" \
+              && echo "  ok: zygisk/update.json matches $NAME ($CODE)" \
+              || { echo "  zygisk/update.json does not match $NAME ($CODE)"; exit 1; }
+          elif [ "$UCODE" -lt "$CODE" ]; then
+            echo "  ok: zygisk/update.json still offers $UCODE; bump it once zygisk-v$NAME is published"
+          else
+            echo "  zygisk/update.json offers $UCODE, newer than the module's $CODE"; exit 1
+          fi
           if [[ "$GITHUB_REF" == refs/tags/zygisk-v* ]]; then
             [ "v${GITHUB_REF_NAME#zygisk-v}" = "$NAME" ] || [ "${GITHUB_REF_NAME#zygisk-v}" = "$NAME" ] \
               || { echo "  tag $GITHUB_REF_NAME does not match module version $NAME"; exit 1; }

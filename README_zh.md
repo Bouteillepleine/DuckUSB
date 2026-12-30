@@ -9,7 +9,7 @@
 | | |
 |---|---|
 | **Xposed**（`:app`） | APK。在 LSPosed 中启用，勾选 `system` 作用域，重启。 |
-| **Zygisk**（`:zygisk`） | 适用于 KernelSU / Magisk 的模块 ZIP，刷入时自动安装管理器。刷入后重启。 |
+| **Zygisk**（`:zygisk`） | 适用于 KernelSU / APatch / Magisk 的模块 ZIP，刷入时自动安装管理器。刷入后重启。 |
 
 只安装其中一个版本，切勿同时安装。切换前先移除另一个版本并重启。
 
@@ -19,7 +19,7 @@
 
 ## 原理
 
-只在 `system_server` 中 hook 设置提供程序的 `call` 与 `query`，按调用方 uid 改写结果。不向被欺骗的应用注入任何内容。uid 小于 10000 的进程和系统文件传输组件读到的是真实值，因此 adb、MTP 和设置中的开关照常可用。
+只在 `system_server` 中 hook 设置提供程序的 `call` 与 `query`，按调用方 uid 改写结果。除非开启 Zygisk 的“Mask the USB function list”开关，否则不向被欺骗的应用注入任何内容。uid 小于 10000 的进程和系统文件传输组件读到的是真实值，因此 adb、MTP 和设置中的开关照常可用。
 
 | | |
 |---|---|

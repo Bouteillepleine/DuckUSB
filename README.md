@@ -21,7 +21,7 @@ Install one, never both. Remove the other variant and reboot before switching.
 
 ## How
 
-One hook in `system_server` on the settings provider's `call` and `query`, rewritten per caller uid. Nothing is injected into the fooled apps. Uids below 10000 and the OS file-transfer components read the truth, so adb, MTP and the Settings toggle keep working.
+One hook in `system_server` on the settings provider's `call` and `query`, rewritten per caller uid. Nothing is injected into the fooled apps, unless the Zygisk "Mask the USB function list" switch is on. Uids below 10000 and the OS file-transfer components read the truth, so adb, MTP and the Settings toggle keep working.
 
 | | |
 |---|---|

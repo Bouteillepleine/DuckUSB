@@ -387,7 +387,7 @@ class MainActivity : AppCompatActivity() {
         val col = ui.column(6, 6)
         col.addView(ui.toggleRow(
             DuckUi.Icons.framework, "Framework mode",
-            "The lie is told in system_server. Nothing is injected into the apps being fooled. Needs a reboot.",
+            "The lie is told in system_server. Nothing is injected into the apps being fooled, unless Mask the USB function list is on. Needs a reboot.",
             config.frameworkMode,
             configLoaded,
         ) {

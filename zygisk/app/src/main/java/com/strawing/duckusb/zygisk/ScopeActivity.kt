@@ -151,7 +151,7 @@ class ScopeActivity : AppCompatActivity() {
                     read.frameworkAllApps ->
                         "\"Cover every app\" is on, so this list is ignored. Every app already reads USB debugging as off."
                     else ->
-                        "Ticked apps read USB debugging as off. Nothing is injected into them. An app that is already open picks the change up after you close and reopen it."
+                        "Ticked apps read USB debugging as off. Nothing is injected into them unless Mask the USB function list is on. An app that is already open picks the change up after you close and reopen it."
                 }
                 all = entries
                 loaded = true
