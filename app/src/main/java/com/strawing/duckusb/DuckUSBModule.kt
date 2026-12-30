@@ -17,7 +17,7 @@ import com.strawing.duckusb.common.CursorSpoof
 import com.strawing.duckusb.common.SettingsGeneration
 import com.strawing.duckusb.common.SpoofRegistry
 import com.strawing.duckusb.common.UsbStateMask
-import com.strawing.duckusb.service.Bridge
+import com.strawing.duckusb.common.Bridge
 import com.strawing.duckusb.service.DuckService
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
@@ -46,20 +46,20 @@ class DuckUSBModule : XposedModule() {
         /** SettingsProvider.call methods that fetch a value we may want to spoof. */
         private val GET_METHODS = CommonConfig.GET_METHODS
 
-        private val LIST_METHODS = setOf("LIST_global", "LIST_secure", "LIST_system")
+        private val LIST_METHODS = CommonConfig.LIST_METHODS
 
         /** The concrete settings provider we hook (never the generic ContentProvider$Transport). */
         private const val SETTINGS_PROVIDER = "com.android.providers.settings.SettingsProvider"
 
         /** Authority is the portable identity; the class name is only a fallback. */
-        private const val SETTINGS_AUTHORITY = "settings"
+        private const val SETTINGS_AUTHORITY = CommonConfig.SETTINGS_AUTHORITY
 
         /** Bundle keys used by the settings-provider call protocol. */
-        private const val CALL_VALUE = "value"                 // Settings.NameValueTable.VALUE
-        private const val CALL_SETTINGS_LIST = "result_settings_list"
+        private const val CALL_VALUE = CommonConfig.CALL_VALUE
+        private const val CALL_SETTINGS_LIST = CommonConfig.CALL_SETTINGS_LIST
 
         /** Notification channels the ADB notifications live on (AOSP). */
-        private val ADB_CHANNELS = setOf("DEVELOPER", "DEVELOPER_IMPORTANT")
+        private val ADB_CHANNELS = CommonConfig.ADB_CHANNELS
     }
 
     // ------------------------------------------------------------------ framework plumbing

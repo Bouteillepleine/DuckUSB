@@ -10,6 +10,7 @@ object RootTools {
     const val BOOT_SCRIPT = "/data/adb/service.d/duckusb-usbprop.sh"
     const val PAUSE_FILE = "/data/adb/duckusb-usbprop.paused"
     const val OWNER_FILE = "/data/adb/duckusb-usbprop.pid"
+    const val HOLD_FILE = "/data/adb/duckusb-usbprop.hold"
 
     val queue = Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
 
@@ -105,15 +106,20 @@ object RootTools {
      * milliseconds instead of up to a minute; the timeout is only a floor, and a resetprop
      * without -w falls back to it.
      */
-    private const val WORKER_REV = "DUCKUSB_WORKER=8"
-    private const val STOP_WORKER = "pkill -9 -f $BOOT_SCRIPT 2>/dev/null; true"
-    private const val SPAWN_WORKER = "setsid sh $BOOT_SCRIPT now </dev/null >/dev/null 2>&1 &"
+    private const val WORKER_REV = "DUCKUSB_WORKER=9"
+    private const val STOP_WORKER =
+        "read -r P < $OWNER_FILE 2>/dev/null && grep -q duckusb-usbprop /proc/\$P/cmdline 2>/dev/null && " +
+            "kill -9 -- -\$P 2>/dev/null; pkill -9 -f $BOOT_SCRIPT 2>/dev/null; true"
+    private const val SPAWN_WORKER = "DUCKUSB_GROUP=1 setsid sh $BOOT_SCRIPT now </dev/null >/dev/null 2>&1 &"
     private const val START_WORKER = "$STOP_WORKER; $SPAWN_WORKER"
     private const val ENSURE_WORKER = "pgrep -f $BOOT_SCRIPT >/dev/null || $SPAWN_WORKER"
 
     private val WORKER: String = """
         #!/system/bin/sh
         $WORKER_REV
+        if [ -z "¤DUCKUSB_GROUP" ]; then
+            DUCKUSB_GROUP=1 exec setsid sh "¤0" "¤@"
+        fi
         if [ "¤1" != now ]; then
             until [ "¤(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
             sleep 5
@@ -147,6 +153,7 @@ object RootTools {
         SEEN=¤(system_id)
         [ "¤(starts)" -gt 1 ] && SEEN=
         UNTIL=0
+        RESTORED=1
         echo ¤¤ > $OWNER_FILE
         # Returns the moment zygote restarts. The loop below can be seconds late for a fast phone.
         watch_zygote() {
@@ -175,12 +182,17 @@ object RootTools {
             if [ "¤NOW" != "¤SEEN" ]; then
                 SEEN=¤NOW
                 UNTIL=¤((¤(uptime_s) + 60))
-                restore_mask
+                RESTORED=0
+                echo "¤UNTIL" > $HOLD_FILE
             fi
             if [ "¤UNTIL" -gt 0 ]; then
+                [ "¤RESTORED" = 1 ] || { restore_mask && RESTORED=1; }
                 [ "¤(uptime_s)" -lt "¤UNTIL" ] && { sleep 1; continue; }
                 UNTIL=0
+                rm -f $HOLD_FILE
+                hook_live || { restore_mask; log -t DuckUSB "xposed hook gone after a restart, usb props left real"; exit 0; }
             fi
+            [ "¤(system_id)" = "¤SEEN" ] || continue
             apply_mask
             if [ "¤W" = 1 ]; then
                 START=¤(date +%s)
@@ -195,8 +207,9 @@ object RootTools {
         .replace("@@FUNCS@@", PropMask.FUNCS)
 
     fun setPropMask(enabled: Boolean): Boolean {
+        if (!available()) return false
         if (!enabled) {
-            return exec("rm -f $BOOT_SCRIPT $OWNER_FILE; $STOP_WORKER").isSuccess
+            return exec("$STOP_WORKER; rm -f $BOOT_SCRIPT $OWNER_FILE $HOLD_FILE").isSuccess
         }
         val script = "mkdir -p /data/adb/service.d\ncat > $BOOT_SCRIPT <<'DUCKUSB_BOOT'\n$WORKER\nDUCKUSB_BOOT\nchmod 0755 $BOOT_SCRIPT"
         val written = exec(script).isSuccess
@@ -212,6 +225,7 @@ object RootTools {
     }
 
     fun setPropPaused(paused: Boolean): Boolean {
+        if (!available()) return false
         val installed = exec("[ -f $BOOT_SCRIPT ]").isSuccess
         return if (paused) {
             exec("touch $PAUSE_FILE; $STOP_WORKER").isSuccess && (!installed || restoreProp())
@@ -224,15 +238,21 @@ object RootTools {
         }
     }
 
-    // A hook that is not live yet is no error: the worker starts masking after the reboot.
-    fun applyNow(): Boolean = exec(
-        "(\ncontent call --uri content://settings/global --method GET_global --arg ${CommonConfig.LIVE_KEY} 2>/dev/null | grep -q 'value=1' || exit 0\n" +
+    private const val LIVE_PING =
+        "content call --uri content://settings/global --method GET_global --arg ${CommonConfig.LIVE_KEY} 2>/dev/null | grep -q 'value=1'"
+
+    fun hookLive(): Boolean = available() && exec(LIVE_PING).isSuccess
+
+    // A hook that is not live yet, or a system that restarted less than 60 s ago, is no error: the worker masks later.
+    fun applyNow(): Boolean = available() && exec(
+        "(\n$LIVE_PING || exit 0\n" +
+            "read -r H < $HOLD_FILE 2>/dev/null && read -r U _ < /proc/uptime && [ \"\${U%%.*}\" -lt \"\$H\" ] && exit 0\n" +
             PropMask.APPLY_SCRIPT + "\n)"
     ).isSuccess
 
     /** Real values until the hook is live, without the pause file that would outlast the reboot. */
     fun stopMask() {
-        if (exec("[ -f $BOOT_SCRIPT ]").isSuccess) {
+        if (available() && exec("[ -f $BOOT_SCRIPT ]").isSuccess) {
             exec(STOP_WORKER)
             restoreProp()
         }
@@ -243,7 +263,7 @@ object RootTools {
      * still the truth and a reboot would restore it anyway. sys.usb.* is put back from
      * sys.usb.state's real source, the bound gadget's own function list.
      */
-    fun restoreProp(): Boolean = exec(PropMask.RESTORE_SCRIPT).isSuccess
+    fun restoreProp(): Boolean = available() && exec(PropMask.RESTORE_SCRIPT).isSuccess
 
     fun reboot(): Boolean = exec("svc power reboot || reboot").isSuccess
 

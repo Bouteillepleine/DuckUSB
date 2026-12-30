@@ -65,8 +65,8 @@ android {
     }
 
     // The framework reads the module's entry points out of META-INF/xposed/. AGP would
-    // otherwise drop or pick one of the duplicate META-INF paths; merging keeps all four
-    // (module.prop, java_init.list, native_init.list, scope.list) verbatim in the APK.
+    // otherwise drop or pick one of the duplicate META-INF paths; merging keeps all three
+    // (module.prop, java_init.list, scope.list) verbatim in the APK.
     packaging {
         resources { merges += "META-INF/xposed/*" }
     }

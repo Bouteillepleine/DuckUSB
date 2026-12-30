@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private var updateUrl: String? = null
     private var rootAvailable = false
     private var propMaskInstalled = false
+    private var hookWithoutBridge = false
     private var updateLabel: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,12 +102,24 @@ class MainActivity : AppCompatActivity() {
             if (usingRemotePrefs && state != null && (state.getBoolean("paused") != flag(Config.KEY_PAUSED, false) ||
                     state.getBoolean("spoofSettings") != flag(Config.KEY_SPOOF, true))
             ) pushConfig()
+            var noBridge = false
             if (usingRemotePrefs) {
                 RootTools.queue.submit {
-                    if (state == null) RootTools.stopMask() else RootTools.setPropPaused(propsPaused())
+                    val live = state != null || RootTools.hookLive()
+                    noBridge = state == null && live
+                    if (!live) RootTools.stopMask() else RootTools.setPropPaused(propsPaused())
                 }.get()
             }
             val snapshot = RootTools.snapshot(SETTING_KEYS, PROP_KEYS)
+            if (usingRemotePrefs && snapshot.rootAvailable) {
+                val wanted = flag(Config.KEY_MASK_USB_PROP, false)
+                if (wanted != snapshot.propMaskInstalled) {
+                    RootTools.queue.submit {
+                        RootTools.setPropMask(wanted)
+                        if (wanted) RootTools.setPropPaused(propsPaused()) else RootTools.restoreProp()
+                    }.get()
+                }
+            }
             runOnUiThread {
                 serviceSettings = truth?.let { bundle ->
                     SETTING_KEYS.mapNotNull { key ->
@@ -121,6 +134,7 @@ class MainActivity : AppCompatActivity() {
                 realProps = snapshot.realProps
                 zygiskInstalled = snapshot.zygiskInstalled
                 propMaskInstalled = snapshot.propMaskInstalled
+                hookWithoutBridge = noBridge
                 render()
             }
         }
@@ -195,7 +209,12 @@ class MainActivity : AppCompatActivity() {
         flag(Config.KEY_PAUSED, false) || !flag(Config.KEY_SPOOF, true)
 
     private fun syncPropPause() {
-        serialized { RootTools.setPropPaused(propsPaused()) }
+        if (!flag(Config.KEY_MASK_USB_PROP, false)) return
+        serialized {
+            if (!RootTools.setPropPaused(propsPaused())) runOnUiThread {
+                Toast.makeText(this, "Root didn't answer, so the USB props weren't changed.", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun statusCard(): View {
@@ -209,6 +228,7 @@ class MainActivity : AppCompatActivity() {
         val title = when {
             DuckApp.service == null -> "LSPosed doesn't see DuckUSB"
             systemScoped() == false -> "Not scoped to System Framework"
+            hookWithoutBridge -> "This build isn't recognised"
             !frameworkLive() -> "Waiting for a reboot"
             paused -> "Paused"
             !flag(Config.KEY_SPOOF, true) -> "Settings spoof is off"
@@ -217,6 +237,7 @@ class MainActivity : AppCompatActivity() {
         val detail = when {
             DuckApp.service == null -> "Enable DuckUSB in LSPosed or Vector, then reboot."
             systemScoped() == false -> "In LSPosed, tick System Framework (package: system) in DuckUSB's scope, then reboot."
+            hookWithoutBridge -> "The hook is live, but it only talks to the release build. Install DuckUSB from the release page or LSPosed's repository."
             !frameworkLive() -> "DuckUSB is enabled and scoped. Reboot to load the hook."
             paused -> "Everything reads the truth. Unpause any time, no reboot needed."
             !flag(Config.KEY_SPOOF, true) -> "The hook is live but the settings spoof is switched off."
@@ -309,8 +330,9 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
             DuckUi.Icons.tag, "Mask the USB config property",
-            "persist.sys.usb.config and sys.usb.state drop adb from their function list, in the property area itself so every read route agrees. init.svc.adbd stays running, because adbd's debugger socket still answers and a stopped adbd that answers is a contradiction detectors flag. Follows Pause and the USB debugging spoof; turning it off puts the real values back. Needs root.",
-            propMaskInstalled,
+            "persist.sys.usb.config and sys.usb.state drop adb from their function list, in the property area itself so every read route agrees. init.svc.adbd stays running, because adbd's debugger socket still answers and a stopped adbd that answers is a contradiction detectors flag. Follows Pause and the USB debugging spoof; turning it off puts the real values back. Needs root." +
+                if (rootAvailable) "" else " Root isn't answering, so the props can't be checked right now.",
+            flag(Config.KEY_MASK_USB_PROP, false),
         ) { wanted ->
             propMaskInstalled = wanted
             setFlag(Config.KEY_MASK_USB_PROP, wanted)
@@ -319,8 +341,11 @@ class MainActivity : AppCompatActivity() {
                 val ok = if (wanted) {
                     RootTools.setPropMask(true) && RootTools.setPropPaused(propsPaused())
                 } else {
-                    RootTools.setPropMask(false)
-                    RootTools.restoreProp()
+                    val removed = RootTools.setPropMask(false)
+                    if (removed && !RootTools.restoreProp()) runOnUiThread {
+                        Toast.makeText(this, "The mask is off, but the real values didn't come back. A reboot restores them.", Toast.LENGTH_LONG).show()
+                    }
+                    removed
                 }
                 runOnUiThread {
                     if (!ok) {

@@ -1,5 +1,6 @@
 package com.strawing.duckusb.service
 
+import com.strawing.duckusb.common.Bridge
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle

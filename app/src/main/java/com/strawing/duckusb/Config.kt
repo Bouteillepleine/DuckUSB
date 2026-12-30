@@ -17,22 +17,6 @@ object Config {
     const val KEY_SPOOF = "spoof_enabled"
 
     /**
-     * Framework mode — EXPERIMENTAL, default OFF. A single hook in System Framework
-     * (system_server) on ContentProvider$Transport.call would spoof the adb Settings keys
-     * for every app at the server-side chokepoint. ⚠️ On some ROMs (verified OP15 / Android
-     * 16) hooking Transport.call in system_server BOOTLOOPS the device, so this stays a
-     * manual opt-in: scope System Framework yourself and enable this at your own risk.
-     */
-    const val KEY_FRAMEWORK_MODE = "framework_mode_enabled"
-
-    /**
-     * Per-app Settings spoof (default ON): the client-side hook on the static
-     * Settings.Global/Secure getters, installed in each scoped app. The safe, proven path.
-     * Restart the app to apply.
-     */
-    const val KEY_CLIENT_FALLBACK = "client_settings_fallback"
-
-    /**
      * Verbose diagnostics: one LSPosed log line per injection (package / process / uid / which
      * guards matched). Invaluable when a hook silently fails to install — that logging is what
      * proved the property spoof was reaching system_server — but it is ~11 lines per boot, so
@@ -61,15 +45,6 @@ object Config {
     )
 
     /**
-     * Retired toggle. The property spoof is no longer switchable: it applies automatically in
-     * every scoped non-core app, because scoping an app in LSPosed already expresses the intent
-     * and the UI cannot read LSPosed's scope to gate a switch honestly. The key is kept only so
-     * old preference files still parse; nothing reads it.
-     */
-    @Deprecated("Property spoof is automatic for scoped apps; no longer user-switchable.")
-    const val KEY_SPOOF_PROPS = "spoof_props_enabled"
-
-    /**
      * OS plumbing that must never be lied to, by either the settings spoof or the property
      * spoof. com.android.mtp is uid 10091 on OP15 — an app uid, so the "uid < 10000" sparing
      * does not reach it. Telling the MTP service sys.usb.state=mtp / init.svc.adbd=stopped is
@@ -86,35 +61,5 @@ object Config {
         "com.oneplus.filemanager",
         "com.oplus.filemanager",
         "com.oplus.ota",
-    )
-
-    /**
-     * Property overrides served to scoped apps.
-     *
-     * These are READ-side lies only. The module hooks __system_property_get / _find / _read /
-     * _read_callback and android.os.SystemProperties.native_get*; it never calls
-     * __system_property_set, SystemProperties.set or setprop anywhere. The real property store
-     * is never modified, so nothing here can influence boot or the USB gadget.
-     */
-    val PROP_OVERRIDES: Map<String, String> = mapOf(
-        // sys.usb.ffs.ready is deliberately NOT spoofed. It is the USB function-filesystem
-        // ready flag — machinery the USB stack acts on, not telemetry detectors read. Claiming
-        // "0" contributed to killing the gadget outright (no MTP and no adb, charge-only).
-        // Detectors look at sys.usb.state / sys.usb.config / init.svc.adbd; none need ffs.ready.
-        "sys.usb.config" to "mtp",
-        "sys.usb.state" to "mtp",
-        "init.svc.adbd" to "stopped",
-        // persist.sys.usb.config stays UNSPOOFED, and the reason is now measured rather than
-        // assumed. Spoofing it is safe (we never write; init/system_server/MTP are all out of
-        // reach) but it is counter-productive: Duck Detector reads each property three ways —
-        // reflection, the `getprop` binary, and libc in-process. The first and third are hooks
-        // we own; `getprop` is a separate exec'd process, so no in-process hook can reach it.
-        // Spoofing this key therefore turned a benign "USB debugging is configured" reading —
-        // true of every developer's phone — into "Property source mismatch / Diverged", which
-        // only active hooking can produce. Truthful is quieter than inconsistent.
-        //
-        // The same divergence exists for the three keys above; Duck Detector simply does not
-        // cross-check those. Any detector that compares an in-process read against `getprop`
-        // output can spot this whole layer, which is a known limit of read-side property spoofing.
     )
 }
