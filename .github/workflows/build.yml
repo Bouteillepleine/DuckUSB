@@ -169,6 +169,23 @@ jobs:
 
           echo "Xposed APK verified."
 
+      - name: Check the inlined mask functions
+        run: |
+          python3 - common/src/main/java/com/strawing/duckusb/common/PropMask.kt \
+            zygisk/zygote/src/main/assets/service.sh <<'PY'
+          import re, sys, textwrap
+          kt = open(sys.argv[1], encoding="utf-8").read().replace("\r\n", "\n")
+          m = re.search(r'val FUNCS: String = sh\("""\n(.*?)\n\s*"""\)', kt, re.S)
+          if not m:
+              sys.exit("cannot find PropMask.FUNCS")
+          funcs = textwrap.dedent(m.group(1)).replace("\u00a4", "$")
+          for script in sys.argv[2:]:
+              body = open(script, encoding="utf-8").read().replace("\r\n", "\n")
+              if funcs not in body:
+                  sys.exit(f"{script} has drifted from PropMask.FUNCS")
+              print(f"  ok: {script} carries PropMask.FUNCS")
+          PY
+
       - name: Verify the Zygisk module zip
         run: |
           set -euo pipefail
