@@ -353,7 +353,7 @@ jobs:
           echo "published $LISTING_TAG to $LISTING"
 
   release-zygisk:
-    # Publishes the Zygisk module zip and its manager, from a zygisk-v* tag.
+    # Publishes the Zygisk module zip, manager inside, from a zygisk-v* tag.
     if: startsWith(github.ref, 'refs/tags/zygisk-v')
     needs: build
     runs-on: ubuntu-24.04

@@ -1,3 +1,14 @@
+## 2.2.7
+- The zip installs the manager; the action button reinstalls it if missing
+- The in-app hook loads from memory, nothing from the module folder is mapped
+- sys.usb.config keeps its real functions minus adb in covered apps
+- USB_STATE masked for manifest receivers on Android 8-13
+- The prop mask waits out a system restart and retries a failed restore
+- Cover every app leaves SystemUI alone
+- Xposed: rechecks the hook after a restart, stops leftover waiters, reports root failures
+- Manager: switches wait for the config, default config button, kill switch reports failures, TalkBack labels
+- Config keys from newer versions survive a save
+
 ## 2.2.6
 - Fixes a crash at boot next to Vector or another module that hooks the same Android function (#19)
 - USB debugging no longer turns itself off after a soft reboot or a system crash
