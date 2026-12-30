@@ -1,6 +1,7 @@
 package com.strawing.duckusb.common
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
 import java.lang.reflect.Field
 
@@ -26,11 +27,17 @@ object UsbStateMask {
 
     const val LEGACY_QUEUE_CLASS = "com.android.server.am.BroadcastQueue"
     const val LEGACY_DELIVER = "performReceiveLocked"
+    const val LEGACY_MANIFEST_CLASS = "android.app.IApplicationThread\$Stub\$Proxy"
+    const val LEGACY_MANIFEST_DELIVER = "scheduleReceiver"
 
     @Volatile
     private var processUid: Field? = null
 
     fun intentIndex(params: Array<Class<*>>): Int = params.indexOfFirst { it == Intent::class.java }
+
+    fun infoIndex(params: Array<Class<*>>): Int = params.indexOfFirst { it == ActivityInfo::class.java }
+
+    fun infoUid(info: Any?): Int? = (info as? ActivityInfo)?.applicationInfo?.uid
 
     fun processUid(app: Any?): Int? {
         if (app == null) return null

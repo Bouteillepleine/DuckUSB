@@ -57,7 +57,27 @@ object UsbStatePart {
             if (at < 0) continue
             if (XHook.hook(m) { f -> onLegacyDeliver(f, at) }) count++
         }
+        val proxy = XHook.findClass(UsbStateMask.LEGACY_MANIFEST_CLASS, loader) ?: return count
+        for (m in XHook.methodsOf(proxy)) {
+            if (m.name != UsbStateMask.LEGACY_MANIFEST_DELIVER) continue
+            val at = UsbStateMask.intentIndex(m.parameterTypes)
+            val infoAt = UsbStateMask.infoIndex(m.parameterTypes)
+            if (at < 0 || infoAt < 0) continue
+            if (XHook.hook(m) { f -> onManifestDeliver(f, at, infoAt) }) count++
+        }
         return count
+    }
+
+    private fun onManifestDeliver(f: Frame, at: Int, infoAt: Int) {
+        val intent = f.arg(at)
+        if (UsbStateMask.applies(intent) && live()) {
+            val uid = UsbStateMask.infoUid(f.arg(infoAt))
+            if (uid != null && FrameworkPart.isTarget(uid)) {
+                f.setArg(at, UsbStateMask.masked(intent as Intent))
+                FrameworkPart.service?.note(uid, "usb_delivery")
+            }
+        }
+        f.proceed()
     }
 
     private fun onLegacyDeliver(f: Frame, at: Int) {

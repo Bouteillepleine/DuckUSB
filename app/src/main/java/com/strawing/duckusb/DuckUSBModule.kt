@@ -455,20 +455,33 @@ class DuckUSBModule : XposedModule() {
             val at = UsbStateMask.intentIndex(m.parameterTypes)
             if (at < 0) continue
             try {
-                hook(m).intercept { chain -> legacyDeliver(chain, at) }
+                hook(m).intercept { chain -> legacyDeliver(chain, at, UsbStateMask.processUid(chain.args.getOrNull(0))) }
                 count++
             } catch (t: Throwable) {
                 logE("hook failed ${cls.name}.${m.name}", t)
             }
         }
+        val proxy = findClass(UsbStateMask.LEGACY_MANIFEST_CLASS, cl) ?: return count
+        for (m in proxy.declaredMethods) {
+            if (m.name != UsbStateMask.LEGACY_MANIFEST_DELIVER) continue
+            val at = UsbStateMask.intentIndex(m.parameterTypes)
+            val infoAt = UsbStateMask.infoIndex(m.parameterTypes)
+            if (at < 0 || infoAt < 0) continue
+            try {
+                hook(m).intercept { chain -> legacyDeliver(chain, at, UsbStateMask.infoUid(chain.args.getOrNull(infoAt))) }
+                count++
+            } catch (t: Throwable) {
+                logE("hook failed ${proxy.name}.${m.name}", t)
+            }
+        }
         return count
     }
 
-    private fun legacyDeliver(chain: XposedInterface.Chain, at: Int): Any? {
+    private fun legacyDeliver(chain: XposedInterface.Chain, at: Int, uid: Int?): Any? {
         val args = chain.args
         val intent = args.getOrNull(at)
         if (!UsbStateMask.applies(intent)) return chain.proceed()
-        val masked = maskedFor(intent, UsbStateMask.processUid(args.getOrNull(0)), "usb_delivery")
+        val masked = maskedFor(intent, uid, "usb_delivery")
             ?: return chain.proceed()
         val replaced = args.toTypedArray()
         replaced[at] = masked

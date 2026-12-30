@@ -40,8 +40,10 @@ class Frame(
         raw[offset + index] = value
     }
 
-    val args: List<Any?>
-        get() = (0 until argCount).map { arg(it) }
+    val args: List<Any?> = object : AbstractList<Any?>() {
+        override val size: Int get() = argCount
+        override fun get(index: Int): Any? = raw[offset + index]
+    }
 
     fun proceed(): Any? {
         val backup = hooker.awaitBackup() ?: throw IllegalStateException("no backup for ${member.name}")

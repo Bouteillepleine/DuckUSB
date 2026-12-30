@@ -40,7 +40,7 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
         trip "system_server restarted $STARTS times before boot finished"
         setprop ctl.restart zygote
     fi
-    if [ "$i" -ge "$LIMIT" ] && [ ! -f "$MODDIR/disable_hooks" ]; then
+    if [ "$i" -ge "$LIMIT" ] && [ "$BOOT_HOOKS" = 1 ] && [ ! -f "$MODDIR/disable_hooks" ]; then
         trip "boot did not complete in ${LIMIT}s"
         setprop sys.powerctl reboot
         exit 0
@@ -210,6 +210,7 @@ system_id() { getprop init.svc_debug_pid.zygote | grep . || starts; }
 SEEN=$(system_id)
 [ "$(starts)" -gt 1 ] && SEEN=
 REAL_UNTIL=0
+RESTORED=1
 
 # Returns the moment zygote restarts. The loop below can be seconds late for a fast phone.
 watch_zygote() {
@@ -243,10 +244,11 @@ while true; do
     if [ "$NOW" != "$SEEN" ]; then
         SEEN=$NOW
         REAL_UNTIL=$(($(uptime_s) + 60))
-        restore_mask
+        RESTORED=0
         log -t DuckUSB "system restarted, real usb props for 60 s"
     fi
     if [ "$REAL_UNTIL" -gt 0 ]; then
+        [ "$RESTORED" = 1 ] || { restore_mask && RESTORED=1; }
         [ "$(uptime_s)" -lt "$REAL_UNTIL" ] && { sleep 1; continue; }
         REAL_UNTIL=0
     fi
@@ -256,6 +258,7 @@ while true; do
     else
         release_holder
     fi
+    [ "$(system_id)" = "$SEEN" ] || continue
     apply_mask
     if [ "$WAIT" = 1 ]; then
         START=$(date +%s)
