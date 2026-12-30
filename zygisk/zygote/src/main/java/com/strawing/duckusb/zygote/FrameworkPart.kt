@@ -183,7 +183,11 @@ object FrameworkPart {
             synchronized(lock) { if (targetGeneration == generation) targetCache.put(uid, false) }
             return false
         }
-        val target = if (config.frameworkAllApps) true else packages.any { config.isTarget(it) }
+        val target = if (config.frameworkAllApps) {
+            packages.none { it == Config.SYSTEM_UI_PACKAGE } || packages.any { config.isTarget(it) }
+        } else {
+            packages.any { config.isTarget(it) }
+        }
         synchronized(lock) { if (targetGeneration == generation) targetCache.put(uid, target) }
         return target
     }
@@ -287,9 +291,12 @@ object FrameworkPart {
             Logx.i("framework query hook live")
         }
         val uid = callingUid()
-        val named = uid != null && coversQuery(uid) && !CallerCheck.fromSystem(f.thisObject) && addName(f)
+        if (uid == null || CallerCheck.fromSystem(f.thisObject)) {
+            f.proceed()
+            return
+        }
+        val named = coversQuery(uid) && addName(f)
         f.proceed()
-        if (uid == null || CallerCheck.fromSystem(f.thisObject)) return
         runCatching { spoofQuery(uid, f.args, f.result, named)?.let { f.result = it } }
             .onFailure { Logx.e("framework query spoof failed", it) }
         SpoofRegistry.apply(SpoofRegistry.QUERY, uid, f.args, f.result)?.let { f.result = it }
@@ -307,11 +314,10 @@ object FrameworkPart {
     fun spoofQuery(uid: Int, args: List<Any?>, result: Any?, named: Boolean = false): Any? {
         if (!named && !coversQuery(uid)) return null
         val cursor = result as? Cursor ?: return null
-        val replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(args), context?.contentResolver, named)
-            ?: return null
-        service?.note(uid, "query")
-        Logx.v { "framework spoofed a cursor for uid $uid" }
-        return replaced
+        return CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(args), context?.contentResolver, named) {
+            service?.note(uid, "query")
+            Logx.v { "framework spoofed a cursor for uid $uid" }
+        }
     }
 
     val ownFilter = java.lang.reflect.InvocationHandler { _, _, args ->

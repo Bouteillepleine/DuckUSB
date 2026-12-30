@@ -15,7 +15,7 @@ object ZygoteEntry {
             ModuleConfig.load(moduleDir)
             val pkg = ZygoteLoader.getPackageName()
             if (pkg == Config.SYSTEM_SERVER_PACKAGE) {
-                NativeLib.load(moduleDir)
+                if (!ModuleConfig.disabled && ModuleConfig.config.hookSystemServer) NativeLib.load(moduleDir)
                 return
             }
             AppPart.preSpecialize(pkg)

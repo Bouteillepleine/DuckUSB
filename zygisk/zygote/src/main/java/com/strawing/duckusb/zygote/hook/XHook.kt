@@ -127,12 +127,6 @@ object XHook {
         if (target == null || callback == null) null else serve(target, callback)
     }
 
-    fun engineMode(): String = when {
-        !ready -> "none"
-        owns -> "own"
-        else -> "adopted"
-    }
-
     fun prepare(): Boolean {
         if (ready) return true
         return InitLock.serialized {
@@ -226,16 +220,6 @@ object XHook {
             Logx.e("borrowed hook failed on ${method.declaringClass.name}.${method.name}", t)
             false
         }
-    }
-
-    fun hookAll(clazz: Class<*>, name: String, minParams: Int = 0, body: (Frame) -> Unit): Int {
-        var count = 0
-        for (m in methodsOf(clazz)) {
-            if (m.name != name) continue
-            if (m.parameterCount < minParams) continue
-            if (hook(m, body)) count++
-        }
-        return count
     }
 
     fun methodsOf(clazz: Class<*>): Array<out Method> =

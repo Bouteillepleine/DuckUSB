@@ -22,15 +22,23 @@ fi
 # Hold @jdwp-control before adbd binds it (src/main/native/jdwp_hold.c). adbd starts on `boot`,
 # after this script, so the name is taken first; adbd logs the failed bind and keeps serving.
 # service.sh takes over once the boot completes and restarts the holder whenever it is needed.
+flag() {
+    [ -f "$CONFIG" ] || return 1
+    grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG" && return 0
+    grep -q "\"$1\"[[:space:]]*:" "$CONFIG" && return 1
+    case "$1" in spoofSettings|spoofProps|hideNotif|coverQueryPath|hookSystemServer|frameworkMode) return 0 ;; esac
+    return 1
+}
+
 sockets_wanted() {
     CONFIG="$MODDIR/config.json"
     [ -f "$MODDIR/disable_hooks" ] && return 1
     [ -f "$CONFIG" ] || return 1
-    grep -q '"paused"[[:space:]]*:[[:space:]]*true' "$CONFIG" && return 1
+    flag paused && return 1
     for key in hideAdbSockets spoofProps hookSystemServer frameworkMode spoofSettings; do
-        grep -q "\"$key\"[[:space:]]*:[[:space:]]*true" "$CONFIG" || return 1
+        flag "$key" || return 1
     done
-    grep -q '"frameworkAllApps"[[:space:]]*:[[:space:]]*true' "$CONFIG" && return 0
+    flag frameworkAllApps && return 0
     tr -d ' \t\r\n' < "$CONFIG" | grep -q '"targets":\["'
 }
 

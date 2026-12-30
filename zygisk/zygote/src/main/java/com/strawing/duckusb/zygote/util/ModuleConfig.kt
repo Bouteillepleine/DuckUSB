@@ -27,6 +27,4 @@ object ModuleConfig {
         config = DuckConfig.parse(text)
         Logx.verbose = config.verboseLog
     }
-
-    fun active(): Boolean = !disabled && !config.paused
 }

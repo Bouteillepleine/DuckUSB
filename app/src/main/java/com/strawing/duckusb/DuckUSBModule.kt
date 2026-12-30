@@ -315,8 +315,9 @@ class DuckUSBModule : XposedModule() {
                 val cursor = result as? Cursor
                 if (cursor != null) {
                     val resolver = (chain.thisObject as? android.content.ContentProvider)?.context?.contentResolver
-                    replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(chain.args), resolver, columns != null)
-                    if (replaced != null) service?.note(uid, "query")
+                    replaced = CursorSpoof.rewrite(cursor, CursorSpoof.keyOf(chain.args), resolver, columns != null) {
+                        service?.note(uid, "query")
+                    }
                 }
             }
         } catch (_: Throwable) {}
@@ -499,16 +500,19 @@ class DuckUSBModule : XposedModule() {
 
     private fun swallow(args: List<Any?>): Boolean {
         val at = args.indexOfFirst { it is Notification }
-        if (at < 0 || pausedOn() || !hideNotifOn()) return false
-        return isAdbNotification(args[at] as Notification, args.getOrNull(at - 1) as? Int)
+        if (at < 0) return false
+        val svc = service
+        if (svc?.paused ?: pausedOn()) return false
+        if (!(svc?.hideNotif ?: hideNotifOn())) return false
+        return isAdbNotification(args[at] as Notification)
     }
 
     private fun skipped(chain: XposedInterface.Chain): Any? =
         if ((chain.executable as? java.lang.reflect.Method)?.returnType == java.lang.Boolean.TYPE) false else null
 
-    private fun isAdbNotification(n: Notification, id: Int?): Boolean {
+    private fun isAdbNotification(n: Notification): Boolean {
         try {
-            if (n.channelId in ADB_CHANNELS && (id == null || id in CommonConfig.ADB_NOTIFICATION_IDS)) return true
+            if (n.channelId in ADB_CHANNELS) return true
         } catch (_: Throwable) {}
         try {
             val title = n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()

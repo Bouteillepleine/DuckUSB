@@ -23,7 +23,7 @@ object AppPart {
         val overrides = LinkedHashMap(Config.PROP_OVERRIDES)
         if (overrides.isEmpty()) return
 
-        if (!NativeLib.load(ModuleConfig.moduleDir)) return
+        if (!NativeLib.load(ModuleConfig.moduleDir, anonymous = true)) return
 
         val armed = runCatching {
             Native.installPropHooks(overrides.keys.toTypedArray(), overrides.values.toTypedArray())

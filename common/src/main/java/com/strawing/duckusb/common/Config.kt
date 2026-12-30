@@ -11,11 +11,8 @@ object Config {
     const val CONFIG_FILE = "$MODULE_DIR/config.json"
     const val PACKAGES_DIR = "$MODULE_DIR/packages"
     const val DISABLE_FILE = "$MODULE_DIR/disable_hooks"
-    const val BOOT_COUNT_FILE = "$MODULE_DIR/boot_attempts"
-    const val MAX_BOOT_ATTEMPTS = 3
 
     const val SYSTEM_SERVER_PACKAGE = "android"
-    const val ALL_PACKAGES = ".all"
     const val SYSTEM_UI_PACKAGE = "com.android.systemui"
 
     const val FIRST_APP_UID = 10000
@@ -43,20 +40,12 @@ object Config {
         "com.oplus.ota",
     )
 
-    const val PERSIST_USB_PROP = "persist.sys.usb.config"
-    const val PERSIST_USB_SAFE = "mtp"
-
-    // Only the key the property area cannot mask: init's "on property:sys.usb.config=*" rules
-    // reconfigure the gadget from it. persist.sys.usb.config, init.svc.adbd and sys.usb.state
-    // are masked globally by service.sh instead, so hooking them here would duplicate that at
-    // the cost of an inline patch in every scoped app.
     val PROP_OVERRIDES: Map<String, String> = mapOf(
         "sys.usb.config" to "mtp",
     )
 
     val ADB_CHANNELS = setOf("DEVELOPER", "DEVELOPER_IMPORTANT")
     val ADB_POSTERS = setOf(SYSTEM_SERVER_PACKAGE, SYSTEM_UI_PACKAGE)
-    val ADB_NOTIFICATION_IDS = setOf(26, 62)
 
     const val LIVE_KEY = "duckusb_live"
 

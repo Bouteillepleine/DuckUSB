@@ -7,7 +7,10 @@ BASE="Hides USB debugging, wireless debugging and Developer Options from chosen 
 
 flag() {
     [ -f "$CONFIG" ] || return 1
-    grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG"
+    grep -q "\"$1\"[[:space:]]*:[[:space:]]*true" "$CONFIG" && return 0
+    grep -q "\"$1\"[[:space:]]*:" "$CONFIG" && return 1
+    case "$1" in spoofSettings|spoofProps|hideNotif|coverQueryPath|hookSystemServer|frameworkMode) return 0 ;; esac
+    return 1
 }
 
 covered() {

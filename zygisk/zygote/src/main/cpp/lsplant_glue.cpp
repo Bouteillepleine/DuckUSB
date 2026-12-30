@@ -73,11 +73,3 @@ Java_com_strawing_duckusb_zygote_hook_Native_hookMethod(
     if (!gReady.load(std::memory_order_acquire)) return nullptr;
     return lsplant::Hook(env, target, hooker, callback);
 }
-
-extern "C"
-JNIEXPORT jboolean JNICALL
-Java_com_strawing_duckusb_zygote_hook_Native_deoptimizeMethod(
-        JNIEnv *env, jobject, jobject target) {
-    if (!gReady.load(std::memory_order_acquire)) return JNI_FALSE;
-    return lsplant::Deoptimize(env, target) ? JNI_TRUE : JNI_FALSE;
-}

@@ -16,8 +16,8 @@ data class DuckConfig(
     var frameworkMode: Boolean = true,
     var frameworkAllApps: Boolean = false,
     var targets: MutableSet<String> = LinkedHashSet(),
+    private val raw: String? = null,
 ) {
-    private var raw: String? = null
 
     fun masksProps(): Boolean =
         !paused && spoofProps && hookSystemServer && frameworkMode && spoofSettings &&
@@ -86,11 +86,12 @@ data class DuckConfig(
                     hideNotif = o.optBoolean(KEY_HIDE_NOTIF, true),
                     coverQueryPath = o.optBoolean(KEY_COVER_QUERY, true),
                     verboseLog = o.optBoolean(KEY_VERBOSE, false),
-                    hookSystemServer = o.optBoolean(KEY_HOOK_SYSTEM_SERVER, false),
-                    frameworkMode = o.optBoolean(KEY_FRAMEWORK_MODE, false),
+                    hookSystemServer = o.optBoolean(KEY_HOOK_SYSTEM_SERVER, true),
+                    frameworkMode = o.optBoolean(KEY_FRAMEWORK_MODE, true),
                     frameworkAllApps = o.optBoolean(KEY_FRAMEWORK_ALL_APPS, false),
                     targets = targets,
-                ).also { it.raw = text }
+                    raw = text,
+                )
             } catch (_: Throwable) {
                 null
             }

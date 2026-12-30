@@ -48,12 +48,13 @@ object CursorSpoof {
         fallbackKey: String?,
         resolver: ContentResolver? = null,
         named: Boolean = false,
+        onSpoof: (() -> Unit)? = null,
     ): Cursor? {
         if (cursor.count <= 0 && !named) return null
         val columns = cursor.columnNames ?: return null
         val nameIdx = cursor.getColumnIndex("name")
-        val valueIdx = cursor.getColumnIndex("value")
-        if (valueIdx < 0) return null
+        val valueIdx = columns.indices.filter { columns[it].equals("value", ignoreCase = true) }
+        if (valueIdx.isEmpty()) return null
 
         val position = cursor.position
         val rows = ArrayList<Array<Any?>>(cursor.count)
@@ -73,13 +74,14 @@ object CursorSpoof {
             val name = if (nameIdx >= 0) row[nameIdx] as? String else fallbackKey
             val spoofed = if (name != null) Config.SPOOF_VALUES[name] else null
             if (spoofed != null) {
-                row[valueIdx] = spoofed
+                for (i in valueIdx) row[i] = spoofed
                 hit = true
             }
             rows.add(row)
         }
         cursor.moveToPosition(position)
         if (!hit && !named) return null
+        if (hit) onSpoof?.invoke()
 
         val shown = columns.indices.filter { !named || it != nameIdx }
         val matrix = MatrixCursor(shown.map { columns[it] }.toTypedArray(), rows.size)
