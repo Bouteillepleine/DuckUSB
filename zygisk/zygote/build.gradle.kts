@@ -121,6 +121,22 @@ abstract class JdwpHoldTask : DefaultTask() {
     }
 }
 
+abstract class BundleManagerTask : DefaultTask() {
+    @get:InputFile
+    abstract val managerApk: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        managerApk.get().asFile.copyTo(File(out, "manager.apk"), overwrite = true)
+    }
+}
+
 val jdwpHold = tasks.register<JdwpHoldTask>("buildJdwpHold") {
     source.set(layout.projectDirectory.file("src/main/native/jdwp_hold.c"))
     ndkPath.set(provider { android.ndkDirectory.absolutePath })
@@ -130,6 +146,23 @@ val jdwpHold = tasks.register<JdwpHoldTask>("buildJdwpHold") {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(jdwpHold, JdwpHoldTask::outputDir)
+        val cap = variant.name.replaceFirstChar { it.uppercase() }
+        val signed = findProperty("duckusbManagerApk") as String?
+        val managerDir = rootProject.layout.projectDirectory.dir("zygisk/app/build/outputs/apk/${variant.name}")
+        val bundle = tasks.register<BundleManagerTask>("bundle${cap}Manager") {
+            if (signed != null) {
+                managerApk.set(rootProject.layout.projectDirectory.file(signed))
+            } else {
+                dependsOn(":zygisk:app:assemble$cap")
+                managerApk.fileProvider(project.provider {
+                    val dir = managerDir.asFile
+                    File(dir, "app-${variant.name}.apk").takeIf { it.exists() }
+                        ?: File(dir, "app-${variant.name}-unsigned.apk")
+                })
+            }
+            outputDir.set(layout.buildDirectory.dir("generated/manager/${variant.name}"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(bundle, BundleManagerTask::outputDir)
     }
 }
 

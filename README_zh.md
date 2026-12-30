@@ -9,7 +9,7 @@
 | | |
 |---|---|
 | **Xposed**（`:app`） | APK。在 LSPosed 中启用，勾选 `system` 作用域，重启。 |
-| **Zygisk**（`:zygisk`） | 适用于 KernelSU / Magisk 的模块 ZIP，附带管理器 APK。刷入后重启。 |
+| **Zygisk**（`:zygisk`） | 适用于 KernelSU / Magisk 的模块 ZIP，刷入时自动安装管理器。刷入后重启。 |
 
 只安装其中一个版本，切勿同时安装。切换前先移除另一个版本并重启。
 

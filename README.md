@@ -13,7 +13,7 @@ If DuckUSB works well on your phone, a ⭐ star on this repo helps other people 
 | | Xposed | Zygisk |
 |---|---|---|
 | Needs | LSPosed or Vector (libxposed API 101+) | KernelSU, APatch or Magisk with a Zygisk implementation |
-| Install | APK. Enable in LSPosed, tick `System Framework` (`system`), reboot. | Flash the zip, install the manager APK, reboot. |
+| Install | APK. Enable in LSPosed, tick `System Framework` (`system`), reboot. | Flash the zip (it installs the manager), reboot. |
 | Covers | Every app | Apps you choose, or every app |
 | Socket hiding | No | Opt-in |
 
@@ -38,8 +38,7 @@ git submodule update --init
 git -C zygisk/external/LSPlant submodule update --init lsplant/src/main/jni/external/dex_builder
 git -C zygisk/external/LSPlant/lsplant/src/main/jni/external/dex_builder submodule update --init external/parallel_hashmap
 ./gradlew :app:assembleRelease            # Xposed APK
-./gradlew :zygisk:zygote:assembleRelease  # Zygisk module zip
-./gradlew :zygisk:app:assembleRelease     # Zygisk manager APK
+./gradlew :zygisk:zygote:assembleRelease  # Zygisk module zip, manager APK inside
 ```
 
 JDK 21; Zygisk needs NDK 29, CMake 3.31.6 and the `patch` tool. Unsigned without signing material. `gradle.properties` names a local JDK, set your own with `-Dorg.gradle.java.home=PATH`.

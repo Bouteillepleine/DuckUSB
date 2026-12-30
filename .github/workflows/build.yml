@@ -108,6 +108,15 @@ jobs:
           ./sign.sh app/build/outputs/apk/release/app-release.apk \
                     zygisk/app/build/outputs/apk/release/app-release.apk
 
+      - name: Bundle the signed manager into the Zygisk zip
+        if: env.DUCKUSB_STORE_FILE != '' && env.DUCKUSB_LEGACY_STORE_FILE != ''
+        run: |
+          set -euo pipefail
+          mkdir -p signed
+          cp zygisk/app/build/outputs/apk/release/app-release.apk signed/manager.apk
+          ./gradlew :zygisk:zygote:assembleRelease -PduckusbManagerApk=signed/manager.apk \
+            --no-daemon --stacktrace
+
       - name: Verify the Xposed APK
         # These files ARE the module as far as the framework is concerned: lose one and the
         # APK still builds, still installs, and simply never loads. AGP can drop a META-INF
@@ -156,7 +165,8 @@ jobs:
           ZIP=$(ls zygisk/zygote/build/outputs/magisk/release/*.zip)
           LIST=$(unzip -l "$ZIP")
           for f in module.prop classes.dex customize.sh service.sh post-fs-data.sh \
-                   action.sh describe.sh zygisk/arm64-v8a.so zygisk/armeabi-v7a.so; do
+                   action.sh describe.sh manager.apk customize.d/50-install-manager.sh \
+                   zygisk/arm64-v8a.so zygisk/armeabi-v7a.so; do
             grep -q " $f\$" <<< "$LIST" && echo "  ok: $f" \
               || { echo "  MISSING: $f"; echo "$LIST"; exit 1; }
           done
@@ -174,6 +184,13 @@ jobs:
             [ "v${GITHUB_REF_NAME#zygisk-v}" = "$NAME" ] || [ "${GITHUB_REF_NAME#zygisk-v}" = "$NAME" ] \
               || { echo "  tag $GITHUB_REF_NAME does not match module version $NAME"; exit 1; }
           fi
+          if [ -f signed/manager.apk ]; then
+            cmp <(unzip -p "$ZIP" manager.apk) signed/manager.apk \
+              && echo "  ok: bundled manager is the lineage-signed build" \
+              || { echo "  bundled manager is not the signed build"; exit 1; }
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "  a tag build must bundle the signed manager"; exit 1
+          fi
           echo "Zygisk zip verified: $ZIP"
 
       - name: Stage artifacts
@@ -181,7 +198,6 @@ jobs:
           set -euo pipefail
           pick() { [ -f "$1/app-release.apk" ] && echo "$1/app-release.apk" || echo "$1/app-release-unsigned.apk"; }
           cp "$(pick app/build/outputs/apk/release)" ./DuckUSB-xposed.apk
-          cp "$(pick zygisk/app/build/outputs/apk/release)" ./DuckUSB-zygisk-manager.apk
           cp zygisk/zygote/build/outputs/magisk/release/*.zip ./
           ls -l ./*.apk ./*.zip
 
@@ -225,7 +241,6 @@ jobs:
           name: DuckUSB-release
           path: |
             DuckUSB-xposed.apk
-            DuckUSB-zygisk-manager.apk
             DuckUSB-Zygisk-*.zip
             update.json
           if-no-files-found: error
@@ -324,7 +339,7 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#zygisk-v}"
-          ASSETS=(DuckUSB-Zygisk-*.zip DuckUSB-zygisk-manager.apk)
+          ASSETS=(DuckUSB-Zygisk-*.zip)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::warning::$TAG already exists; replacing its assets."
             gh release upload "$TAG" "${ASSETS[@]}" \
