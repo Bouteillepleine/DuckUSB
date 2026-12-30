@@ -27,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private var tab = DuckUi.TAB_STATUS
     private var config = DuckConfig()
     private var configLoaded = false
+    private var configMissing = false
     private var confirmed = DuckConfig()
     private var editRev = 0
     private var rootAvailable = false
@@ -92,6 +93,7 @@ class MainActivity : AppCompatActivity() {
                     confirmed = it.copy(targets = LinkedHashSet(it.targets))
                     configLoaded = true
                 }
+                configMissing = snapshot.rootAvailable && snapshot.moduleInstalled && snapshot.config == null
                 moduleVersion = snapshot.moduleVersion
                 zygiskFlavor = snapshot.zygisk
                 rootSettings = snapshot.settings
@@ -116,37 +118,43 @@ class MainActivity : AppCompatActivity() {
 
     private fun save() {
         if (!configLoaded) {
-            toast("Module config not read yet, settings not saved")
+            config = confirmed.copy(targets = LinkedHashSet(confirmed.targets))
+            renderContent()
+            toast("Module config not read yet, change undone")
             return
         }
         val snapshot = config.copy(targets = LinkedHashSet(config.targets))
         val rev = ++editRev
         Root.writer.execute {
             runCatching {
-                val installed = moduleInstalled || Root.moduleInstalled()
-                if (installed) {
-                    moduleInstalled = true
-                    val written = Root.writeConfig(snapshot)
-                    if (written) {
-                        runOnUiThread { confirmed = snapshot.copy(targets = LinkedHashSet(snapshot.targets)) }
-                        Root.syncPackages(snapshot)
-                        if (!snapshot.masksProps()) Root.restoreProps()
-                        Root.refreshDescription()
-                    } else {
-                        val onDisk = Root.readConfig()
-                        runOnUiThread {
-                            if (rev == editRev) {
-                                config = onDisk ?: confirmed.copy(targets = LinkedHashSet(confirmed.targets))
-                                renderContent()
-                            }
-                            toast("Could not write the module config, change undone")
+                if (!Root.writeConfig(snapshot)) {
+                    val onDisk = Root.readConfig()
+                    runOnUiThread {
+                        if (rev == editRev) {
+                            config = onDisk ?: confirmed.copy(targets = LinkedHashSet(confirmed.targets))
+                            renderContent()
                         }
-                        return@runCatching
+                        toast("Could not write the module config, change undone")
                     }
-                } else {
-                    runOnUiThread { toast("Module not reachable, settings not saved") }
+                    return@runCatching
                 }
+                runOnUiThread { confirmed = snapshot.copy(targets = LinkedHashSet(snapshot.targets)) }
+                Root.syncPackages(snapshot)
+                if (!snapshot.masksProps()) Root.restoreProps()
+                Root.refreshDescription()
                 ServiceClient.push(this, snapshot)
+            }
+        }
+    }
+
+    private fun writeDefaults() {
+        val defaults = DuckConfig()
+        queued {
+            val ok = Root.writeConfig(defaults) && Root.syncPackages(defaults)
+            if (ok) Root.refreshDescription()
+            runOnUiThread {
+                toast(if (ok) "Default settings written" else "Could not write the module config")
+                reload()
             }
         }
     }
@@ -158,7 +166,7 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ render
 
     private fun render() {
-        ui.setHeader(getString(R.string.app_name)) { recreate() }
+        ui.setHeader(getString(R.string.app_name)) { render() }
         renderContent()
     }
 
@@ -166,6 +174,10 @@ class MainActivity : AppCompatActivity() {
         ui.content.removeAllViews()
         when (tab) {
             DuckUi.TAB_BEHAVIOUR -> {
+                if (configMissing) {
+                    ui.content.addView(ui.noteRow("The module config is missing or unreadable, so these switches are locked."))
+                    ui.content.addView(ui.linkRow("Write the default settings") { writeDefaults() })
+                }
                 ui.content.addView(ui.sectionLabel("Behaviour"))
                 ui.content.addView(controlsCard())
                 ui.content.addView(ui.sectionLabel("Coverage"))
@@ -231,7 +243,7 @@ class MainActivity : AppCompatActivity() {
             config.targets.isEmpty() -> "Hook live, but no app is chosen yet. Pick some under Coverage on the Behaviour tab."
             else -> "Hook live in system_server, covering ${config.targets.size} app(s)"
         }
-        return ui.heroCard(title, detail, health, "Pause", config.paused, moduleInstalled && !moduleDisabled) { checked ->
+        return ui.heroCard(title, detail, health, "Pause", config.paused, configLoaded && moduleInstalled && !moduleDisabled) { checked ->
             config.paused = checked
             save()
             renderContent()
@@ -377,6 +389,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.framework, "Framework mode",
             "The lie is told in system_server. Nothing is injected into the apps being fooled. Needs a reboot.",
             config.frameworkMode,
+            configLoaded,
         ) {
             config.frameworkMode = it
             config.hookSystemServer = it || config.hideNotif
@@ -388,6 +401,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.allApps, "Cover every app",
             "No scope list at all. Shell, system uids and the file-transfer apps still read the truth.",
             config.frameworkAllApps,
+            configLoaded,
         ) {
             config.frameworkAllApps = it
             save()
@@ -398,6 +412,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.usb, "Spoof USB debugging",
             "adb_enabled · adb_wifi_enabled · Developer Options → 0",
             config.spoofSettings,
+            configLoaded,
         ) {
             config.spoofSettings = it
             save()
@@ -408,6 +423,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.query, "Cover the query path",
             "Also rewrites cursor reads of the settings tables, so a direct query agrees with the getter.",
             config.coverQueryPath,
+            configLoaded,
         ) {
             config.coverQueryPath = it
             save()
@@ -417,6 +433,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.notification, "Hide the notification",
             "Swallows the persistent USB debugging notification. Needs a reboot.",
             config.hideNotif,
+            configLoaded,
         ) {
             config.hideNotif = it
             config.hookSystemServer = it || config.frameworkMode
@@ -428,6 +445,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.tag, "Mask the USB config property",
             "persist.sys.usb.config and sys.usb.state drop adb from their function list, in the property area itself so every read route agrees. sys.usb.config is left alone, so adbd keeps running. init.svc.adbd reads stopped only while adbd's debugger socket is held too (see Hide the adbd sockets); otherwise it stays running, because a stopped adbd that still answers is a contradiction detectors flag. The USB state broadcast drops adb for covered apps too. Follows Pause and the USB debugging spoof; turning it off puts the real values back. Only masks once some app is covered.",
             config.spoofProps,
+            configLoaded,
         ) {
             config.spoofProps = it
             save()
@@ -436,8 +454,10 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
             DuckUi.Icons.allApps, "Mask the USB function list",
-            "sys.usb.config reads mtp inside scoped apps only, via a libc read hook. It is the one USB property that cannot be masked globally, because init reconfigures the gadget from it. The others are already masked for every app by the USB config property switch. COST: this injects the scoped apps and leaves an inline patch in their libc, which memory scanners can see. Leave it off unless something reads sys.usb.config directly.",
-            config.spoofUsbState,
+            "sys.usb.config reads mtp inside scoped apps only, via a libc read hook. It is the one USB property that cannot be masked globally, because init reconfigures the gadget from it. The others are already masked for every app by the USB config property switch. COST: this injects the scoped apps and leaves an inline patch in their libc, which memory scanners can see. Leave it off unless something reads sys.usb.config directly." +
+                if (config.frameworkAllApps) " Not available with Cover every app: it needs a list of apps to inject." else "",
+            config.spoofUsbState && !config.frameworkAllApps,
+            configLoaded && !config.frameworkAllApps,
         ) {
             config.spoofUsbState = it
             save()
@@ -448,6 +468,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.usb, "Hide the adbd sockets",
             "Removes the /dev/socket/adbd node once system_server has connected to it, and holds adbd's @jdwp-control name, so connect probes agree with init.svc.adbd reading stopped. Takes effect within seconds: adbd restarts once, so adb reconnects. Only needed where the kernel does not hide them already. Nothing is injected. COST: debugger attach and adb jdwp stop working while it is on. Needs the USB config property mask.",
             config.hideAdbSockets,
+            configLoaded,
         ) {
             config.hideAdbSockets = it
             save()
@@ -458,6 +479,7 @@ class MainActivity : AppCompatActivity() {
             DuckUi.Icons.log, "Verbose log",
             "One logcat line per spoofed read. Off unless you are investigating.",
             config.verboseLog,
+            configLoaded,
         ) {
             config.verboseLog = it
             save()
@@ -468,14 +490,21 @@ class MainActivity : AppCompatActivity() {
             if (hooksKilled) "${killReason()}. Turn it off, then reboot, to load the hooks again."
             else "Disables every hook on the next boot without uninstalling.",
             hooksKilled,
+            rootAvailable && moduleInstalled,
         ) {
             hooksKilled = it
             renderContent()
             queued {
-                Root.setHooksKilled(it)
-                if (it) Root.restoreProps()
+                val ok = Root.setHooksKilled(it)
+                if (ok && it) Root.restoreProps()
                 Root.refreshDescription()
-                if (!it) runOnUiThread { disableReason = null; renderContent() }
+                runOnUiThread {
+                    if (!ok) {
+                        hooksKilled = !it
+                        toast("Could not change the Kill switch")
+                    } else if (!it) disableReason = null
+                    renderContent()
+                }
             }
         })
         card.addView(col)

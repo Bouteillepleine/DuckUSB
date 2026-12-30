@@ -79,9 +79,9 @@ kotlin {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.google.android.material:material:1.12.0")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.material)
     // Modern Xposed (libxposed) API 101. The legacy de.robv.android.xposed:api:82 is gone:
     // a module is either legacy or modern, never both, because the framework picks the entry
     // point from what the APK declares (assets/xposed_init vs META-INF/xposed/java_init.list).
@@ -91,7 +91,7 @@ dependencies {
     // App-side counterpart: binds the framework service so the UI can read its own LSPosed
     // scope and share preferences with the hook. This is what makes the scope reporting in
     // MainActivity honest — under the legacy API the UI could not see its own scope at all.
-    implementation("io.github.libxposed:service:101.0.0")
+    implementation(libs.libxposed.service)
     implementation(projects.common)
     implementation(projects.ui)
     implementation(libs.libsu.core)

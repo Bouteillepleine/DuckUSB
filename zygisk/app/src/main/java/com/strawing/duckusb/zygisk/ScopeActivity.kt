@@ -175,14 +175,19 @@ class ScopeActivity : AppCompatActivity() {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         Root.writer.execute {
             runCatching {
-                if (Root.writeConfig(next) && Root.syncPackages(next)) {
+                val written = Root.writeConfig(next)
+                val synced = written && Root.syncPackages(next)
+                if (written) {
                     main.post { config = next }
                     ServiceClient.push(app, next)
-                } else {
-                    main.post {
-                        Toast.makeText(app, "Could not write the module configuration", Toast.LENGTH_SHORT).show()
-                    }
+                    Root.refreshDescription()
                 }
+                val problem = when {
+                    !written -> "Could not write the module configuration, the app list was not saved"
+                    !synced -> "The app list was saved, but the injection list could not be updated"
+                    else -> null
+                }
+                if (problem != null) main.post { Toast.makeText(app, problem, Toast.LENGTH_LONG).show() }
             }
         }
     }
@@ -208,6 +213,7 @@ class ScopeActivity : AppCompatActivity() {
             )
             check.setOnCheckedChangeListener(null)
             check.isChecked = entry.pkg in selected
+            check.contentDescription = entry.label
             check.setOnCheckedChangeListener { _, value ->
                 if (value) selected.add(entry.pkg) else selected.remove(entry.pkg)
             }

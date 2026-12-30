@@ -211,6 +211,7 @@ class DuckUi(private val activity: Activity) {
                 })
                 addView(TextView(activity).apply {
                     text = switchLabel
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     setTextColor(fg)
                     gravity = Gravity.CENTER
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -426,6 +427,7 @@ class DuckUi(private val activity: Activity) {
         row.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             addView(TextView(activity).apply {
                 text = title
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)

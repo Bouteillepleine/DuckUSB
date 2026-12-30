@@ -170,7 +170,7 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ render
 
     private fun render() {
-        ui.setHeader(getString(R.string.app_name)) { recreate() }
+        ui.setHeader(getString(R.string.app_name)) { render() }
         renderContent()
     }
 

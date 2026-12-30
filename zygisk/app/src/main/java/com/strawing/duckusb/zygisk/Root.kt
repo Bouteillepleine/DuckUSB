@@ -18,31 +18,17 @@ object Root {
         )
     }
 
-    fun available(): Boolean = try {
-        Shell.getShell().isRoot
-    } catch (_: Throwable) {
-        false
-    }
-
     fun moduleInstalled(): Boolean =
         exec("test -d ${Config.MODULE_DIR}").isSuccess
 
-    fun moduleDisabled(): Boolean =
-        exec("test -f ${Config.MODULE_DIR}/disable").isSuccess ||
-            exec("test -f ${Config.MODULE_DIR}/remove").isSuccess
-
-    fun hooksKilled(): Boolean =
-        exec("test -f ${Config.DISABLE_FILE}").isSuccess
-
-    fun setHooksKilled(killed: Boolean) {
+    fun setHooksKilled(killed: Boolean): Boolean {
         if (killed) {
-            exec("touch ${Config.DISABLE_FILE}", "chmod 0644 ${Config.DISABLE_FILE}")
+            if (!exec("touch ${Config.DISABLE_FILE}", "chmod 0644 ${Config.DISABLE_FILE}").isSuccess) return false
             relabel(Config.DISABLE_FILE)
-            // An update waiting for the reboot would otherwise start without the switch.
             exec("[ -d ${Config.MODULE_UPDATE_DIR} ] && cp -af ${Config.DISABLE_FILE} ${Config.MODULE_UPDATE_DIR}/disable_hooks")
-        } else {
-            exec("rm -f ${Config.DISABLE_FILE} ${Config.MODULE_UPDATE_DIR}/disable_hooks")
+            return true
         }
+        return exec("rm -f ${Config.DISABLE_FILE} ${Config.MODULE_UPDATE_DIR}/disable_hooks").isSuccess
     }
 
     fun readConfig(): DuckConfig? {
@@ -84,24 +70,6 @@ object Root {
         relabel("${Config.PACKAGES_DIR}/*")
         mirrorToStagedUpdate()
         return result.isSuccess
-    }
-
-    fun globalSetting(key: String): String? {
-        val result = exec("settings get global $key")
-        if (!result.isSuccess) return null
-        return result.out.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
-    }
-
-    fun property(key: String): String? {
-        val result = exec("getprop $key")
-        if (!result.isSuccess) return null
-        return result.out.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
-    fun moduleVersion(): String? {
-        val result = exec("grep -m1 '^version=' ${Config.MODULE_DIR}/module.prop 2>/dev/null")
-        if (!result.isSuccess) return null
-        return result.out.firstOrNull()?.trim()?.removePrefix("version=")?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     class Snapshot(
@@ -250,22 +218,6 @@ object Root {
 
     fun refreshDescription() {
         exec("sh ${Config.MODULE_DIR}/describe.sh")
-    }
-
-    fun zygiskFlavor(): String {
-        for (dir in ZYGISK_MODULES) {
-            val result = exec("grep -m1 '^name=' $dir/module.prop 2>/dev/null")
-            val name = result.out.firstOrNull()?.trim()?.removePrefix("name=")?.trim()
-            if (!name.isNullOrEmpty()) return name
-        }
-        if (exec("test -f /data/adb/magisk/magisk64").isSuccess) return "Magisk built-in"
-        return "unknown"
-    }
-
-    fun listedPackages(): Set<String> {
-        val result = exec("ls -1 ${Config.PACKAGES_DIR} 2>/dev/null")
-        if (!result.isSuccess) return emptySet()
-        return result.out.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     }
 
     private fun mirrorToStagedUpdate() {
