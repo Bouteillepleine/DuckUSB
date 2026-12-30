@@ -6,6 +6,8 @@
 
 Apps read USB debugging, wireless debugging and Developer Options as OFF while they stay ON. The "USB debugging enabled" notification is hidden.
 
+If DuckUSB works well on your phone, a ⭐ star on this repo helps other people find it. Telling a friend helps too. Thank you!
+
 ## Which variant?
 
 | | Xposed | Zygisk |
