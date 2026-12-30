@@ -142,7 +142,8 @@ object RootTools {
         case "¤("¤RP" -h 2>&1)" in *--wait*) W=1 ;; esac
         starts() { S=¤(getprop sys.system_server.start_count); case "¤S" in ''|*[!0-9]*) S=0 ;; esac; echo "¤S"; }
         uptime_s() { read -r U _ < /proc/uptime; echo "¤{U%%.*}"; }
-        system_id() { echo "¤(getprop init.svc_debug_pid.zygote) ¤(starts)"; }
+        # Zygote restarts together with system_server. Its pid is one read, this runs every 3 s.
+        system_id() { getprop init.svc_debug_pid.zygote | grep . || starts; }
         SEEN=¤(system_id)
         [ "¤(starts)" -gt 1 ] && SEEN=
         UNTIL=0
@@ -169,13 +170,17 @@ object RootTools {
                 pkg_present || { restore_mask; rm -f $BOOT_SCRIPT $OWNER_FILE $PAUSE_FILE; exit 0; }
             fi
             # A starting system_server turns USB debugging off when persist.sys.usb.config has no adb.
-            NOW=¤(system_id)
+            NOW=¤(getprop init.svc_debug_pid.zygote)
+            [ -n "¤NOW" ] || NOW=¤(starts)
             if [ "¤NOW" != "¤SEEN" ]; then
                 SEEN=¤NOW
                 UNTIL=¤((¤(uptime_s) + 60))
                 restore_mask
             fi
-            [ "¤(uptime_s)" -lt "¤UNTIL" ] && { sleep 1; continue; }
+            if [ "¤UNTIL" -gt 0 ]; then
+                [ "¤(uptime_s)" -lt "¤UNTIL" ] && { sleep 1; continue; }
+                UNTIL=0
+            fi
             apply_mask
             if [ "¤W" = 1 ]; then
                 START=¤(date +%s)

@@ -269,6 +269,7 @@ object SystemServerPart {
         f.proceed()
     }
 
+    // Not by id: OxygenOS posts its own with 10004 instead of Android's 26 and 62.
     private fun isAdbNotification(n: Notification): Boolean {
         try {
             if (n.channelId in Config.ADB_CHANNELS) return true

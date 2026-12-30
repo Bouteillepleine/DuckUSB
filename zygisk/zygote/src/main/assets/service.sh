@@ -204,7 +204,8 @@ OWNER_FILE="$MODDIR/worker.pid"
 echo $$ > "$OWNER_FILE"
 
 uptime_s() { read -r U _ < /proc/uptime; echo "${U%%.*}"; }
-system_id() { echo "$(getprop init.svc_debug_pid.zygote) $(starts)"; }
+# Zygote restarts together with system_server. Its pid is one read, this runs every 3 s.
+system_id() { getprop init.svc_debug_pid.zygote | grep . || starts; }
 SEEN=$(system_id)
 [ "$(starts)" -gt 1 ] && SEEN=
 REAL_UNTIL=0
@@ -236,14 +237,18 @@ while true; do
     fi
     WAS_MASKING=1
     # A starting system_server turns USB debugging off when persist.sys.usb.config has no adb.
-    NOW=$(system_id)
+    NOW=$(getprop init.svc_debug_pid.zygote)
+    [ -n "$NOW" ] || NOW=$(starts)
     if [ "$NOW" != "$SEEN" ]; then
         SEEN=$NOW
         REAL_UNTIL=$(($(uptime_s) + 60))
         restore_mask
         log -t DuckUSB "system restarted, real usb props for 60 s"
     fi
-    [ "$(uptime_s)" -lt "$REAL_UNTIL" ] && { sleep 1; continue; }
+    if [ "$REAL_UNTIL" -gt 0 ]; then
+        [ "$(uptime_s)" -lt "$REAL_UNTIL" ] && { sleep 1; continue; }
+        REAL_UNTIL=0
+    fi
     if flag hideAdbSockets; then
         ensure_holder
         hide_adbd_node
