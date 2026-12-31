@@ -1,3 +1,8 @@
+## 2.2.8
+- Soft reboots no longer turn the hooks off (#24)
+- A soft reboot no longer leaves one more helper process running
+- Diagnostics: "active since" counts from the last system start, also after a soft reboot
+
 ## 2.2.7
 - The zip installs the manager; the action button reinstalls it if missing
 - The in-app hook loads from memory, nothing from the module folder is mapped
