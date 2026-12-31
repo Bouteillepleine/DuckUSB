@@ -32,10 +32,19 @@ flag() {
 BOOT_HOOKS=0
 flag frameworkMode && flag hookSystemServer && [ ! -f "$MODDIR/disable_hooks" ] && BOOT_HOOKS=1
 
+# system_server starts before this boot, 0 after a full reboot.
+NOTE=$(cat "$MODDIR/starts_base" 2>/dev/null)
+FROM=$NOTE
+case "$FROM" in ''|*[!0-9]*) FROM=0 ;; esac
+[ "$FROM" -le "$(starts)" ] || FROM=0
+# A soft reboot leaves this copy running next to the new one, which has a new note.
+outdated() { [ "$(cat "$MODDIR/starts_base" 2>/dev/null)" != "$NOTE" ]; }
+
 i=0
 while [ "$(getprop sys.boot_completed)" != "1" ]; do
+    outdated && exit 0
     i=$((i + 1))
-    STARTS=$(starts)
+    STARTS=$(($(starts) - FROM))
     if [ "$STARTS" -ge 3 ] && [ ! -f "$MODDIR/disable_hooks" ]; then
         trip "system_server restarted $STARTS times before boot finished"
         setprop ctl.restart zygote
@@ -64,6 +73,7 @@ sh "$MODDIR/describe.sh" 2>/dev/null
         sleep 2
         n=$((n + 1))
         [ -f "$MODDIR/disable_hooks" ] && exit 0
+        outdated && exit 0
         [ "$(starts)" -ge $((BASE + 3)) ] || continue
         trip "system_server restarted 3 times after boot"
         sh "$MODDIR/describe.sh" 2>/dev/null

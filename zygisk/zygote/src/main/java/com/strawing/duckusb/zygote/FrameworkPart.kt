@@ -15,6 +15,7 @@ import com.strawing.duckusb.common.Config
 import com.strawing.duckusb.zygote.hook.BridgeRegistry
 import com.strawing.duckusb.common.SettingsGeneration
 import com.strawing.duckusb.common.SpoofRegistry
+import com.strawing.duckusb.common.SystemStart
 import com.strawing.duckusb.zygote.hook.Frame
 import com.strawing.duckusb.zygote.hook.XHook
 import com.strawing.duckusb.zygote.service.DuckService
@@ -74,7 +75,7 @@ object FrameworkPart {
             }
         }
         service?.hookCount = count
-        service?.installedAtRealtimeMs = android.os.SystemClock.elapsedRealtime()
+        service?.installedAtRealtimeMs = SystemStart.sinceMs()
         if (count > 0) {
             BridgeRegistry.publish(Bridge.METHOD, ownBridge)
             SpoofRegistry.publish()
