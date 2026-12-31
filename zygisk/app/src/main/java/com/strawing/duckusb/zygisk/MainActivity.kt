@@ -324,7 +324,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(ui.statRow("service version", state.getInt(Bridge.STATE_VERSION).toString()))
         col.addView(ui.statRow("provider hooks", state.getInt(Bridge.STATE_HOOKS).toString()))
         col.addView(
-            ui.statRow("active since", "${state.getLong(Bridge.STATE_INSTALLED_AT) / 1000}s after boot")
+            ui.statRow("active since", "${state.getLong(Bridge.STATE_INSTALLED_AT) / 1000}s after system start")
         )
         col.addView(ui.statRow("apps spoofed", records.size.toString()))
         col.addView(

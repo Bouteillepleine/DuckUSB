@@ -429,7 +429,7 @@ class MainActivity : AppCompatActivity() {
         }
         col.addView(ui.statRow("service version", state.getInt("version").toString()))
         col.addView(ui.statRow("provider hooks", state.getInt("hookCount").toString()))
-        col.addView(ui.statRow("active since", "${state.getLong("installedAtRealtimeMs") / 1000}s after boot"))
+        col.addView(ui.statRow("active since", "${state.getLong("installedAtRealtimeMs") / 1000}s after system start"))
         col.addView(ui.statRow("apps spoofed", svcRecords.size.toString()))
         col.addView(ui.thinDivider())
         col.addView(ui.expander("Callers lied to since boot (${svcRecords.size})", recordsOpen) {

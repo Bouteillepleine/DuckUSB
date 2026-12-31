@@ -12,6 +12,8 @@ esac
 COUNT=$((COUNT + 1))
 echo "$COUNT" > "$COUNT_FILE"
 chmod 0644 "$COUNT_FILE"
+# A soft reboot runs this again but keeps the count of system_server starts, so note where it stands.
+getprop sys.system_server.start_count > "$MODDIR/starts_base"
 
 if [ "$COUNT" -ge "$MAX" ]; then
     echo "$COUNT boots in a row did not finish" > "$MODDIR/disable_hooks"
@@ -42,7 +44,8 @@ sockets_wanted() {
     tr -d ' \t\r\n' < "$CONFIG" | grep -q '"targets":\["'
 }
 
-if sockets_wanted; then
+# after a soft reboot the holder is still there
+if sockets_wanted && ! pidof duckusb-jdwp >/dev/null 2>&1; then
     case "$(getprop ro.product.cpu.abi)" in
         arm64*) HOLD="$MODDIR/bin/arm64-v8a/duckusb-jdwp" ;;
         *) HOLD="$MODDIR/bin/armeabi-v7a/duckusb-jdwp" ;;

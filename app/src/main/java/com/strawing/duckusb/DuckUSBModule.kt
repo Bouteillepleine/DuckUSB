@@ -9,13 +9,13 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.Log
 import com.strawing.duckusb.common.CallerCheck
 import com.strawing.duckusb.common.Config as CommonConfig
 import com.strawing.duckusb.common.CursorSpoof
 import com.strawing.duckusb.common.SettingsGeneration
 import com.strawing.duckusb.common.SpoofRegistry
+import com.strawing.duckusb.common.SystemStart
 import com.strawing.duckusb.common.UsbStateMask
 import com.strawing.duckusb.common.Bridge
 import com.strawing.duckusb.service.DuckService
@@ -253,7 +253,7 @@ class DuckUSBModule : XposedModule() {
             SpoofRegistry.publish()
         }
         service?.hookCount = count
-        service?.installedAtRealtimeMs = SystemClock.elapsedRealtime()
+        service?.installedAtRealtimeMs = SystemStart.sinceMs()
         logI("framework settings spoof installed: SettingsProvider.call hooks=$count")
     }
 
